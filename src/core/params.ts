@@ -1,4 +1,5 @@
 import { defaultParams } from './defaults'
+import { PERSP_MAX } from './geometry'
 import type { EditParams } from './types'
 
 export const cloneParams = (p: EditParams): EditParams => structuredClone(p)
@@ -55,5 +56,8 @@ export function sanitizeParams(input: unknown): EditParams {
   const out = merge(base, input) as EditParams
   out.v = 1
   if (!Array.isArray(out.masks)) out.masks = []
+  // 원근은 한계 안으로(옛 저장본에는 없어 기본값 0 이 들어온다)
+  out.geometry.vertical = Math.min(PERSP_MAX, Math.max(-PERSP_MAX, out.geometry.vertical))
+  out.geometry.horizontal = Math.min(PERSP_MAX, Math.max(-PERSP_MAX, out.geometry.horizontal))
   return out
 }

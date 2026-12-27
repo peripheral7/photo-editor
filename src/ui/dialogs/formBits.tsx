@@ -4,7 +4,7 @@ import { Button } from '../kit'
 
 export function Check({ checked, onChange, disabled, children }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <label className="xf-check">
+    <label className="check xf-check">
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.currentTarget.checked)} />
       <span>{children}</span>
     </label>

@@ -1,7 +1,7 @@
 // 편집값 → 셰이더 값. GL 을 모르는 순수 계산(시험하기 쉽게)
 import { buildCurveLut, clamp, hslToRgb, isIdentityCurveSet, srgbToLinear, wbGains } from '../core/color'
 import { defaultParams } from '../core/defaults'
-import { orientedSize, outputToOrientedMatrix, outputToSourceMatrix } from '../core/geometry'
+import { hasPerspective, orientedSize, outputToOrientedMatrix, outputToSourceMatrix } from '../core/geometry'
 import { HUE_CENTERS, MAX_MASKS, type GradeWheel, type LocalMask, type ResolvedParams } from '../core/types'
 import { V_BLOOM, V_COLOR, V_DETAIL, V_FX, V_LOCAL, V_LUT, V_TONE } from './glsl/main'
 import {
@@ -273,8 +273,12 @@ export function frameUniforms(p: ResolvedParams, src: SourceInfo, fr: Frame): Re
     uOriSize: [ori.width, ori.height],
     uPxPerSrc: fr.scale,
     uLod: Math.max(0, Math.log2(texScale / fr.scale) + LOD_BIAS),
+    uLodRaw: Math.log2(texScale / fr.scale) + LOD_BIAS,
+    uPersp: hasPerspective(p.geometry) ? 1 : 0,
     uSrcTexel: [1 / src.width, 1 / src.height],
-    uGrain: [clamp(e.grain, 0, 100) / 100, Math.max(fr.outW, fr.outH) / cells, clamp(e.grainRough, 0, 100) / 100],
+    // 알갱이 칸은 원본 화소 기준(자르거나 확대해도 그림에 붙은 크기가 같다)
+    uGrain: [clamp(e.grain, 0, 100) / 100, (Math.max(ori.width, ori.height) * fr.scale) / cells, clamp(e.grainRough, 0, 100) / 100],
+    uGrainColor: e.grainColor ? 1 - clamp(p.monoAmount, 0, 1) : 0,
   }
 }
 

@@ -198,6 +198,123 @@
   transform: translateX(-50%);
 }
 
+/* ───────── 기준선 ───────── */
+
+.crop {
+  --guide-v: var(--accent);
+  --guide-h: var(--ch-b);
+}
+
+/* 기준선 모드: 틀은 보이기만 하고 끌기는 선 긋기 */
+.crop[data-guides] {
+  cursor: crosshair;
+}
+
+.crop[data-guides] .crop-box {
+  cursor: inherit;
+  pointer-events: none;
+}
+
+.crop[data-guides] .crop-grid,
+.crop[data-guides] .crop-handle {
+  display: none;
+}
+
+.guide-lines {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  fill: none;
+  pointer-events: none;
+}
+
+.guide-edge {
+  stroke: var(--crop-edge);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+}
+
+.guide-line {
+  stroke: var(--guide-v);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+
+[data-kind='h'] > .guide-line {
+  stroke: var(--guide-h);
+}
+
+[data-active] > .guide-line {
+  stroke-width: 2.75;
+}
+
+.guide-hit {
+  stroke: transparent;
+  stroke-width: 22;
+  cursor: pointer;
+  pointer-events: stroke;
+}
+
+/* 끝점: 잡는 자리는 넉넉하게, 보이는 점은 ::before */
+.guide-end {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  border-radius: var(--r-full);
+  color: var(--guide-v);
+  pointer-events: none;
+}
+
+/* 고른 선만 끝점을 잡을 수 있다 */
+.guide-end[data-active] {
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.guide-end[data-kind='h'] {
+  color: var(--guide-h);
+}
+
+.guide-end::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentcolor;
+  border-radius: var(--r-full);
+  background: var(--bg-view);
+  transform: translate(-50%, -50%);
+  content: '';
+}
+
+.guide-end[data-active]::before {
+  width: 12px;
+  height: 12px;
+  background: currentcolor;
+  box-shadow: 0 0 0 1.5px var(--bg-view);
+}
+
+.crop[data-mode='guide-end'],
+.crop[data-mode='guide-end'] * {
+  cursor: grabbing;
+}
+
+.crop[data-space] .guide-end,
+.crop[data-space] .guide-hit {
+  cursor: grab;
+}
+
+@media (pointer: coarse) {
+  .guide-end {
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -22px;
+  }
+}
+
 /* ───────── 패널 ───────── */
 
 .crop-size {
@@ -251,6 +368,69 @@
   gap: var(--sp-1);
 }
 
+/* 자동 반듯하게 + 수평만 */
+.crop-auto {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.crop-auto-main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 자동이 선을 못 찾았을 때 */
+.crop-guide-toggle[data-nudge] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent);
+}
+
+.crop-guides {
+  /* 아래에 붙은 적용 · 취소 줄에 가리지 않게 */
+  scroll-margin-bottom: calc(var(--ctl-h) + var(--sp-5));
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.crop-guide-count {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+
+.crop-guide-count[data-ready] {
+  color: var(--fg);
+}
+
+.crop-guide-count > span:nth-child(2) {
+  margin-right: var(--sp-2);
+}
+
+.crop-guide-key {
+  flex: none;
+  width: 2px;
+  height: 12px;
+  border-radius: var(--r-1);
+  background: var(--accent);
+}
+
+.crop-guide-key[data-kind='h'] {
+  width: 12px;
+  height: 2px;
+  background: var(--ch-b);
+}
+
+.crop-guide-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
 /* 좁은 화면에서 패널을 내리지 않아도 적용 · 취소가 보이게 아래에 붙인다 */
 .crop-actions {
   position: sticky;
@@ -265,4 +445,9 @@
 
 .crop-actions-gap {
   flex: 1;
+}
+
+/* 자르는 동안 확대 띠는 숨긴다 — 틀 귀를 덮지 않게(글쇠 0 · 1 은 그대로) */
+.viewport[data-tool='crop'] .viewport-zoom {
+  display: none;
 }

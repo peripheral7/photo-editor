@@ -5,6 +5,7 @@ import { editor, type PanelTab } from '../state'
 import { pickFiles, takeFiles } from './files'
 import { t } from './i18n'
 import { isTyping, usesArrows } from './overlays/keys'
+import { AUTO_TOGGLE_KEY, toggleAuto } from './panels/autoSession'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 /** 화면에 적는 보조 키 이름 */
@@ -32,6 +33,7 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { group: 'edit', keys: [`${MOD}+Shift+Z`], label: { ko: '다시 실행', en: 'Redo' } },
   { group: 'edit', keys: [`${MOD}+C`], label: { ko: '설정 복사', en: 'Copy settings' } },
   { group: 'edit', keys: [`${MOD}+V`], label: { ko: '설정 붙여넣기 · 사진 붙여넣기', en: 'Paste settings / paste a photo' } },
+  { group: 'edit', keys: [AUTO_TOGGLE_KEY], label: { ko: '자동조정 켜기 · 끄기', en: 'Turn auto on or off' } },
   { group: 'edit', keys: ['R'], label: { ko: '처음으로', en: 'Reset all' } },
   { group: 'view', keys: ['\\'], label: { ko: '누르는 동안 원본 보기', en: 'Hold to see the original' } },
   { group: 'view', keys: ['Y'], label: { ko: '전후 나눠 보기', en: 'Split before / after' } },
@@ -51,7 +53,8 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { group: 'crop', keys: ['Alt+←', 'Alt+→', 'Alt+↑', 'Alt+↓'], label: { ko: '틀 크기 바꾸기', en: 'Resize the frame' } },
   { group: 'crop', keys: ['Space'], label: { ko: '누른 채 끌어 화면 옮기기', en: 'Hold and drag to pan' } },
   { group: 'crop', keys: ['O'], label: { ko: '부분 보정 범위 보기', en: 'Show mask area' } },
-  { group: 'crop', keys: ['Delete'], label: { ko: '고른 부분 보정 지우기', en: 'Delete the selected mask' } },
+  { group: 'crop', keys: ['Delete'], label: { ko: '고른 부분 보정 · 기준선 지우기', en: 'Delete the selected mask or guide' } },
+  { group: 'crop', keys: ['Esc'], label: { ko: '기준선 긋기 끝내기', en: 'Stop drawing guides' } },
   { group: 'tool', keys: ['?'], label: { ko: '단축키 안내', en: 'Keyboard shortcuts' } },
 ]
 
@@ -167,6 +170,9 @@ export function useShortcuts(): void {
           break
         case 'r':
           resetWithUndo()
+          break
+        case AUTO_TOGGLE_KEY.toLowerCase():
+          toggleAuto()
           break
         case 'j':
           s.toggleFlag('clipWarn')

@@ -36,7 +36,7 @@ async function boot(url, { width = 1600, height = 1000, lang = 'ko', touch = fal
     await page.evaluate((lang) => {
       indexedDB.deleteDatabase('hyeonsangsil')
       localStorage.clear()
-      if (lang === 'en') localStorage.setItem('hyeonsangsil.lang', 'en')
+      if (lang === 'en') localStorage.setItem('hyeonsangsil.prefs', JSON.stringify({ lang: 'en' }))
     }, lang)
     await page.reload()
     await page.waitForSelector('.empty', { timeout: 60000 })

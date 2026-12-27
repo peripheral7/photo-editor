@@ -250,6 +250,9 @@ export const tinted = (img: AnalysisImage, temp: number, tint = 0): AnalysisImag
 export const flattened = (img: AnalysisImage, k = 0.42, center = 0.5): AnalysisImage =>
   clip(map(img, (r, g, b) => [r, g, b].map((v) => srgbToLinear(center + (linearToSrgb(v) - center) * k)) as Rgb))
 
+/** 눈 오는 저녁: 대비가 낮고 전체가 어둡다. 불빛은 없다 */
+export const duskScene = (): AnalysisImage => exposed(flattened(goodScene(), 0.55), -2.4)
+
 /** 안개: 투과율 t, 대기광 a */
 export const hazed = (img: AnalysisImage, t = 0.5, a = 0.85): AnalysisImage => clip(map(img, (r, g, b) => [r * t + a * (1 - t), g * t + a * (1 - t), b * t + a * (1 - t)]))
 

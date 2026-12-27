@@ -25,6 +25,8 @@ export interface ConceptSpec {
     hotAllow?: number
     /** 중간 밝기 대신 이 분위수를 이 밝기로 맞춘다(흰 배경) */
     anchor?: { q: number; level: number }
+    /** 어두운 장면의 올림 상한을 따르는 몫 0..1 */
+    dusk: number
   }
   presence: { texture: number; clarity: number; dehaze: number; vibrance: number; saturation: number }
   wb: {
@@ -57,7 +59,7 @@ type Draft = {
 
 const spec = (d: Draft): ConceptSpec => ({
   ...d,
-  tone: { midShift: 0, pull: 1, span: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, endpoint: 1, ...d.tone },
+  tone: { midShift: 0, pull: 1, span: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, endpoint: 1, dusk: 1, ...d.tone },
   presence: { texture: 0, clarity: 0, dehaze: 0, vibrance: 0, saturation: 0, ...d.presence },
   wb: { correct: 1, temp: 0, tint: 0, ...d.wb },
   detail: { sharpen: 0, noise: 0, ...d.detail },
@@ -178,7 +180,7 @@ export const CONCEPT_SPECS: ConceptSpec[] = [
     id: 'backlight',
     name: { ko: '역광 살리기', en: 'Backlight' },
     desc: { ko: '어두워진 주인공을 밝혀요', en: 'Brings back a subject lost in shadow' },
-    tone: { midShift: 0.03, contrast: -4, highlights: -32, shadows: 32, blacks: -4 },
+    tone: { midShift: 0.03, contrast: -4, highlights: -32, shadows: 32, blacks: -4, dusk: 0.7 },
     presence: { clarity: 6, vibrance: 10 },
     detail: { sharpen: 20 },
   }),

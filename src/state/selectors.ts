@@ -76,7 +76,7 @@ export function useDisplayGeometry(): Geometry {
   return useMemo(() => {
     if (tool !== 'crop' || width === 0) return geometry
     const o = orientedSize(geometry, width, height)
-    return { ...geometry, crop: rotatedBounds(o.width, o.height, geometry.straighten) }
+    return { ...geometry, crop: rotatedBounds(o.width, o.height, geometry) }
   }, [geometry, tool, width, height])
 }
 

@@ -17,6 +17,18 @@
   background: var(--bg-panel);
 }
 
+.auto-toggle {
+  font-weight: var(--fw-strong);
+}
+
+.auto-toggle-name {
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-weight: var(--fw-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .auto-parts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -13,9 +13,9 @@ export interface Prepared {
   factor: number
   width: number
   height: number
-  /** 대신 판 화소: 선형 RGBA half(올릴 꼴 그대로) */
+  /** 대신 판 화소: 선형 RGBA half(올릴 꼴 그대로). 원본에 0점이 있으면 음수도 담긴다 */
   half: Uint16Array
-  /** 작은 그림(긴 변 GUIDE_EDGE): 선형 RGB, baseExposure 를 곱하기 전 */
+  /** 작은 그림(긴 변 GUIDE_EDGE): 선형 RGB, baseExposure 를 곱하기 전. 평균한 뒤 0 에서 자른 값 */
   small: AnalysisImage
   /** 길잡이 판 — 만들 때 준 baseExposure 기준. 안 만들었으면 null */
   guides: GuideMaps | null
@@ -84,6 +84,8 @@ export interface PrepareOptions {
   /** 길잡이 판도 만든다(워커에서만 — 수십 ms 걸린다) */
   guides?: boolean
   baseExposure?: number
+  /** 선형 원본의 0점(PixelSource.black). 평균은 부호째 하고 작은 그림만 0 에서 자른다 */
+  black?: number
 }
 
 /**
@@ -95,7 +97,9 @@ export function prepareSource(data: Uint16Array, channels: 3 | 4, linear: boolea
   const pw = Math.max(1, Math.floor(width / f))
   const ph = Math.max(1, Math.floor(height / f))
   const half = new Uint16Array(pw * ph * 4)
-  const lut = u16HalfLut(true)
+  const black = linear && opts.black && opts.black > 0 && opts.black < 65535 ? Math.round(opts.black) : 0
+  // 줄인 평균은 저장 값(0..65535) 그대로 → 표가 0점을 빼 준다
+  const lut = u16HalfLut(true, black)
   const small = smallSize(width, height)
   const sAcc = new Float64Array(small.width * small.height * 3)
   const sCnt = new Uint32Array(small.width * small.height)
@@ -160,11 +164,14 @@ export function prepareSource(data: Uint16Array, channels: 3 | 4, linear: boolea
     }
   }
   const sData = new Float32Array(small.width * small.height * 3)
+  const span = 1 / (65535 - black)
   for (let s = 0; s < sCnt.length; s++) {
-    const k = sCnt[s] > 0 ? 1 / (sCnt[s] * 65535) : 0
-    sData[s * 3] = sAcc[s * 3] * k
-    sData[s * 3 + 1] = sAcc[s * 3 + 1] * k
-    sData[s * 3 + 2] = sAcc[s * 3 + 2] * k
+    if (sCnt[s] === 0) continue
+    const k = 1 / sCnt[s]
+    // 평균한 뒤에만 0 에서 자른다
+    sData[s * 3] = Math.max(0, (sAcc[s * 3] * k - black) * span)
+    sData[s * 3 + 1] = Math.max(0, (sAcc[s * 3 + 1] * k - black) * span)
+    sData[s * 3 + 2] = Math.max(0, (sAcc[s * 3 + 2] * k - black) * span)
   }
   const img: AnalysisImage = { width: small.width, height: small.height, data: sData }
   const baseExposure = opts.baseExposure ?? 0

@@ -5,7 +5,7 @@ import { defaultParams } from '../../src/core/defaults'
 import type { AnalysisImage, EditParams, ResolvedParams } from '../../src/core/types'
 import { fragmentSource, V_ALL, V_BLOOM, V_COLOR, V_DETAIL, V_FX, V_LOCAL, V_LUT, V_TONE } from '../../src/engine/glsl/main'
 import { boxBlur, buildGuides, minFilter, selfGuide } from '../../src/engine/guides'
-import { boxDownscale, floatsToHalf, fromHalf, toHalf, u16HalfLut, u16RowsToHalf } from '../../src/engine/half'
+import { blackOf, boxDownscale, floatsToHalf, fromHalf, toHalf, u16HalfLut, u16RowsToHalf } from '../../src/engine/half'
 import { areaResample, attachPrepared, needsProxy, preparedFor, prepareSource, proxyFactor, smallSize } from '../../src/engine/prepare'
 import * as T from '../../src/engine/tuning'
 import { beforeParams, buildCurveTable, buildHueLut, frameUniforms, paramUniforms, variantFor, wheelVector, type SourceInfo } from '../../src/engine/uniforms'
@@ -43,6 +43,20 @@ describe('half float', () => {
     expect(fromHalf(dst[0])).toBeCloseTo(1, 3)
     expect(dst[3]).toBe(0x3c00)
     expect(fromHalf(dst[5])).toBeCloseTo(1, 3)
+  })
+  it('16비트 표: 0점(black)이 있으면 그 아래는 음수, 65535 는 1', () => {
+    const lut = u16HalfLut(true, 4096)
+    expect(fromHalf(lut[4096])).toBe(0)
+    expect(fromHalf(lut[65535])).toBeCloseTo(1, 3)
+    expect(fromHalf(lut[0])).toBeCloseTo(-4096 / (65535 - 4096), 4)
+    expect(fromHalf(lut[4096 + 614])).toBeCloseTo(0.01, 4)
+    for (let i = 1; i < 65536; i += 257) expect(fromHalf(lut[i])).toBeGreaterThanOrEqual(fromHalf(lut[i - 1]))
+    // 0점 없는 표는 그대로다(따로 간직한다)
+    expect(fromHalf(u16HalfLut(true)[4096])).toBeCloseTo(4096 / 65535, 4)
+    expect(u16HalfLut(true, 4096)).toBe(lut)
+    expect(blackOf({ linear: true, black: 4096 })).toBe(4096)
+    expect(blackOf({ linear: false, black: 4096 })).toBe(0)
+    expect(blackOf({ linear: true })).toBe(0)
   })
   it('넓이 평균으로 줄이기', () => {
     const s = new Uint16Array(4 * 4 * 3).fill(1000)
@@ -104,6 +118,31 @@ describe('미리 다듬기(큰 16비트 원본)', () => {
     const g = prepareSource(data, 3, true, W, H, { guides: true, baseExposure: 1 })
     expect(g.guides?.tone.length).toBe(p.small.width * p.small.height * 4)
     expect(g.baseExposure).toBe(1)
+  })
+  it('0점이 있는 원본: 부호째 평균하고, 작은 그림만 평균한 뒤 0 에서 자른다', () => {
+    const B = 4096
+    const d = new Uint16Array(W * H * 3)
+    // 왼쪽 절반: 0 둘레의 노이즈(평균 0 — 화소마다 자르면 뜬다), 오른쪽 절반: 0점 아래로만
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 3
+        const v = x < W / 2 ? B + ((x + y) % 2 ? 600 : -600) : B - 300
+        d[i] = v
+        d[i + 1] = v
+        d[i + 2] = v
+      }
+    const p = prepareSource(d, 3, true, W, H, { black: B })
+    // 줄인 판(3×3 평균): 왼쪽은 ±600 이 거의 상쇄, 오른쪽은 음수 그대로
+    const left = fromHalf(p.half[(10 * p.width + 10) * 4])
+    const right = fromHalf(p.half[(10 * p.width + p.width - 10) * 4])
+    expect(Math.abs(left)).toBeLessThan(600 / 9 / (65535 - B) + 1e-4)
+    expect(right).toBeCloseTo(-300 / (65535 - B), 4)
+    // 작은 그림: 음수는 0
+    const sw = p.small.width
+    expect(p.small.data[(5 * sw + sw - 5) * 3]).toBe(0)
+    expect(p.small.data[(5 * sw + 5) * 3]).toBeLessThan(600 / 9 / (65535 - B) + 1e-4)
+    // 0점을 안 주면 저장 값 그대로
+    expect(fromHalf(prepareSource(d, 3, true, W, H).half[(10 * p.width + p.width - 10) * 4])).toBeCloseTo((B - 300) / 65535, 4)
   })
   it('감마 16비트는 선형으로 바꿔 평균한다', () => {
     const d = new Uint16Array(W * H * 3).fill(32768)

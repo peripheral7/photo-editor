@@ -7,6 +7,7 @@ import '../../styles/looks.css'
 import { pickFiles } from '../files'
 import { t, tx } from '../i18n'
 import { Button, IconButton, Section, Slider, Tabs, type TabItem } from '../kit'
+import { GrainRow } from './GrainRow'
 import { pushRecent, rememberTab, toggleFav, useLookPrefs } from './lookPrefs'
 import { Preview, previewParams, shownDoc, usePreviews, type PreviewQueue, type PreviewSource } from './previews'
 
@@ -257,6 +258,9 @@ export function LooksPanel() {
     if (next) pushRecent(next.id)
   }
 
+  // 필터가 넣는 그레인(세기 반영) — 아래 슬라이더는 그 위에 더하는 값
+  const lookGrain = Math.round(((modules.getLook(lookId)?.patch.effects?.grain ?? 0) * params.look.strength) / 100)
+
   // 세로 휠로 탭 줄 넘기기
   const onGroupsWheel = (e: WheelEvent<HTMLDivElement>): void => {
     const box = e.currentTarget
@@ -279,6 +283,7 @@ export function LooksPanel() {
       </div>
       {looks.length === 0 && <p className="panel-hint looks-empty">{tab === 'fav' ? t('별을 누른 필터가 여기 모여요.', 'Starred looks show up here.') : t('쓴 필터가 여기 남아요.', 'Looks you use show up here.')}</p>}
       <LutSection />
+      <GrainRow note={lookGrain > 0 ? t(`필터에 든 그레인 ${lookGrain} 위에 더해요.`, `Added on top of the look's grain (${lookGrain}).`) : null} />
     </div>
   )
 }

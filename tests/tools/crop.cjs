@@ -103,7 +103,7 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol
     check('처음으로', s.geo.aspect === null && s.geo.crop.w === 1 && s.geo.straighten === 0 && s.tool === 'crop', JSON.stringify(s.geo))
 
     // ── 기울임 슬라이더
-    const range = page.locator('.crop-panel .slider-range')
+    const range = page.locator('.crop-panel .slider-range').first()
     await range.focus()
     for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight')
     await page.waitForTimeout(500)

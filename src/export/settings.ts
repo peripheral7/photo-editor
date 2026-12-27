@@ -28,6 +28,8 @@ export interface ExportSettings {
   /** 파일 이름 붙임말 */
   suffix: string
   keepExif: boolean
+  /** 위치 정보(GPS)를 빼고 쓴다 — 촬영 정보를 넣을 때만 뜻이 있다 */
+  stripGps: boolean
 }
 
 export interface FormatInfo {
@@ -75,6 +77,7 @@ export const DEFAULT_SETTINGS: ExportSettings = {
   upscale: false,
   suffix: '-edit',
   keepExif: true,
+  stripGps: true,
 }
 
 const oneOf = <T extends string>(v: unknown, list: readonly T[], def: T): T => (typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T) : def)
@@ -111,6 +114,8 @@ export function sanitizeSettings(input: unknown, base: ExportSettings = DEFAULT_
     upscale,
     suffix: s.suffix === undefined ? base.suffix : cleanSuffix(s.suffix),
     keepExif: typeof s.keepExif === 'boolean' ? s.keepExif : base.keepExif,
+    // 옛 저장 값에는 없다 → base(처음 값은 켬)
+    stripGps: typeof s.stripGps === 'boolean' ? s.stripGps : base.stripGps,
   }
 }
 

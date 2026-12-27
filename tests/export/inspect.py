@@ -42,6 +42,9 @@ def info(path):
         'exif': {name: plain(ex[tag]) for tag, name in TAGS.items() if tag in ex},
         'sub': {name: plain(sub[tag]) for tag, name in SUB.items() if tag in sub},
         'hasThumb': bool(ex.get_ifd(1)) if ex else False,
+        # 위치 정보: GPS IFD 의 칸(없으면 빈 것) · IFD0 에 GPS 주소 칸이 있는가
+        'gps': {str(k): plain(v) if not isinstance(v, tuple) else [float(x) for x in v] for k, v in (ex.get_ifd(0x8825) if ex else {}).items()},
+        'gpsTag': bool(ex) and 0x8825 in ex,
         'corner': rgb.getpixel((2, 2)),
         'cornerBR': rgb.getpixel((w - 3, h - 3)),
         'midTop': rgb.getpixel((w // 2, 2)),

@@ -104,19 +104,81 @@ function extent(t: Tiff, off: number, seen: Set<number>): number {
   return end
 }
 
-/**
- * 원본 APP1 본문을 내보낸 그림에 맞게 고친다: 방향 1, 화소 크기, sRGB, 옛 썸네일 떼기.
- * 자리를 옮기지 않고 값만 바꾼다(제조사 노트 안의 주소가 깨지지 않게). 모양이 이상하면 null
- */
-export function patchExif(app1: Uint8Array, size: PixelSize): Uint8Array | null {
-  if (!hasHead(app1)) return null
-  const out = app1.slice()
-  const t: Tiff = { dv: new DataView(out.buffer, 6), le: false, size: out.length - 6 }
+export interface ExifOptions {
+  /** 위치 정보(GPS IFD)를 뺀다. 기본 true */
+  stripGps?: boolean
+}
+
+/** "Exif\0\0" + TIFF 본문을 연다. 모양이 이상하면 null */
+function openTiff(body: Uint8Array): { t: Tiff; ifd0Off: number } | null {
+  if (!hasHead(body)) return null
+  const t: Tiff = { dv: new DataView(body.buffer, body.byteOffset + 6, body.length - 6), le: false, size: body.length - 6 }
   const order = t.dv.getUint16(0)
   if (order === 0x4949) t.le = true
   else if (order !== 0x4d4d) return null
   if (t.dv.getUint16(2, t.le) !== 42) return null
-  const ifd0Off = t.dv.getUint32(4, t.le)
+  return { t, ifd0Off: t.dv.getUint32(4, t.le) }
+}
+
+const tiffBytes = (t: Tiff): Uint8Array => new Uint8Array(t.dv.buffer, t.dv.byteOffset, t.size)
+
+/** 원본 APP1 본문에 위치 정보(GPS IFD)가 있는가 */
+export function hasGps(app1: Uint8Array | null | undefined): boolean {
+  const o = app1 ? openTiff(app1) : null
+  return !!o && !!readIfd(o.t, o.ifd0Off)?.entries.some((e) => e.tag === TAG_GPS_IFD)
+}
+
+/** GPS IFD 의 값과 목록을 0 으로 덮는다. 읽지 못하면 false */
+function wipeGpsIfd(t: Tiff, off: number): boolean {
+  const ifd = readIfd(t, off)
+  if (!ifd) return false
+  const bytes = tiffBytes(t)
+  for (const e of ifd.entries) {
+    const len = byteLen(e)
+    if (len <= 4) continue
+    const at = t.dv.getUint32(e.at, t.le)
+    if (at < 8 || at + len > t.size) return false
+    bytes.fill(0, at, at + len)
+  }
+  bytes.fill(0, off, ifd.end)
+  return true
+}
+
+/**
+ * IFD0 에서 GPS 칸을 빼고(뒤 칸을 한 칸 당김) GPS IFD 를 0 으로 덮는다. 다른 자리는 옮기지 않는다.
+ * 깨끗이 빼지 못하면 false — 그때는 원본 EXIF 를 쓰지 않는다
+ */
+function dropGps(t: Tiff, ifd0Off: number): boolean {
+  for (let guard = 0; guard < 4; guard++) {
+    const ifd = readIfd(t, ifd0Off)
+    if (!ifd) return false
+    const n = ifd.entries.length
+    const i = ifd.entries.findIndex((e) => e.tag === TAG_GPS_IFD)
+    if (i < 0) return true
+    const e = ifd.entries[i]
+    if (n === 1 || e.count !== 1 || byteLen(e) !== 4) return false
+    if (!wipeGpsIfd(t, t.dv.getUint32(e.at, t.le))) return false
+    const bytes = tiffBytes(t)
+    const from = ifd0Off + 2 + (i + 1) * 12
+    const tail = Math.min(ifd0Off + 2 + n * 12 + 4, t.size)
+    bytes.copyWithin(from - 12, from, tail)
+    bytes.fill(0, tail - 12, tail)
+    t.dv.setUint16(ifd0Off, n - 1, t.le)
+  }
+  return false
+}
+
+/**
+ * 원본 APP1 본문을 내보낸 그림에 맞게 고친다: 방향 1, 화소 크기, sRGB, 옛 썸네일 떼기, 위치 정보 빼기(기본).
+ * 자리를 옮기지 않고 값만 바꾼다(제조사 노트 안의 주소가 깨지지 않게). 모양이 이상하면 null
+ */
+export function patchExif(app1: Uint8Array, size: PixelSize, opts: ExifOptions = {}): Uint8Array | null {
+  if (!hasHead(app1)) return null
+  const out = app1.slice()
+  const opened = openTiff(out)
+  if (!opened) return null
+  const { t, ifd0Off } = opened
+  if (opts.stripGps !== false && !dropGps(t, ifd0Off)) return null
   const ifd0 = readIfd(t, ifd0Off)
   if (!ifd0) return null
   for (const e of ifd0.entries) {
@@ -305,12 +367,12 @@ export function buildExif(meta: ExifFields, size: PixelSize): Uint8Array {
 }
 
 /**
- * 내보낼 JPEG 에 넣을 EXIF 본문. 원본 APP1 이 있으면 고쳐 쓰고, 없으면 촬영 정보로 만든다.
+ * 내보낼 JPEG 에 넣을 EXIF 본문. 원본 APP1 이 있으면 고쳐 쓰고, 없으면 촬영 정보로 만든다(위치 정보는 쓰지 않는다).
  * 넣을 것이 없으면 null
  */
-export function exifFor(source: { exif?: Uint8Array | null; meta?: ExifFields | null }, size: PixelSize): Uint8Array | null {
+export function exifFor(source: { exif?: Uint8Array | null; meta?: ExifFields | null }, size: PixelSize, opts: ExifOptions = {}): Uint8Array | null {
   if (source.exif) {
-    const patched = patchExif(source.exif, size)
+    const patched = patchExif(source.exif, size, opts)
     if (patched) return patched
   }
   return source.meta && hasExifFields(source.meta) ? buildExif(source.meta, size) : null

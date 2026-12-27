@@ -61,6 +61,8 @@ export interface SceneScores {
   over: number
   backlit: number
   haze: number
+  /** 저녁 · 실내처럼 장면 자체가 어두운 정도 */
+  dusk: number
 }
 
 export interface Stats extends ImageStats {
@@ -71,6 +73,8 @@ export interface Stats extends ImageStats {
   linearSource: boolean
   whiteLevel: number
   iso: number | null
+  /** 촬영값으로 어림한 장면 밝기(EV100). 조리개 · 셔터 · ISO 를 다 알 때만 */
+  sceneEv: number | null
   /** 표시 밝기 분위수 */
   pct: Percentiles
   mean: number
@@ -142,6 +146,7 @@ function emptyStats(img: AnalysisImage): Stats {
     linearSource: false,
     whiteLevel: 1,
     iso: null,
+    sceneEv: null,
     pct: zeroPct(),
     mean: 0,
     logMeanEv: 0,
@@ -166,7 +171,7 @@ function emptyStats(img: AnalysisImage): Stats {
     airlight: 1,
     noiseEst: 0,
     noise: 0,
-    scores: { night: 0, lowKey: 0, highKey: 0, under: 0, over: 0, backlit: 0, haze: 0 },
+    scores: { night: 0, lowKey: 0, highKey: 0, under: 0, over: 0, backlit: 0, haze: 0, dusk: 0 },
     flags: { night: false, backlit: false, highKey: false, lowKey: false, hazy: false },
     samples: new Float32Array(0),
     sampleCount: 0,
@@ -346,6 +351,13 @@ const hueOf = (r: number, g: number, b: number): [number, number, number] => {
 const inRange = (r: readonly number[], x: number): boolean => x >= r[0] && x <= r[1]
 
 const chromaToRgb = (c: Chroma): [number, number, number] => [Math.exp(c[0]), 1, Math.exp(c[1])]
+
+/** 촬영값의 EV100 = log2(N² / t) − log2(ISO / 100). 셋 중 하나라도 없으면 null */
+function exposureEv(meta: ImageMeta | undefined): number | null {
+  const { iso, shutter, aperture } = meta ?? {}
+  if (!(iso && iso > 0 && shutter && shutter > 0 && aperture && aperture > 0)) return null
+  return Math.log2((aperture * aperture) / shutter) - Math.log2(iso / 100)
+}
 
 export function analyzeImage(img: AnalysisImage, opts: AnalyzeOptions = {}): Stats {
   const w = Math.max(0, Math.floor(img?.width ?? 0))
@@ -660,6 +672,11 @@ export function analyzeImage(img: AnalysisImage, opts: AnalyzeOptions = {}): Sta
   const noise = clamp(Math.max(isoLevel, ramp(SCENE.NOISE_EST, noiseEst) * SCENE.NOISE_EST_WEIGHT), 0, 1)
 
   // ── 장면 판정 ──
+  const logMeanEv = sumLog / n - Math.log2(0.18)
+  const shotEv = exposureEv(opts.meta)
+  const sceneEv = shotEv === null ? null : shotEv + logMeanEv
+  // 촬영값이 낮이라고 말할 때만 노출 실수로 본다
+  const duskEvidence = sceneEv !== null ? 1 - ramp(SCENE.DUSK_EV, sceneEv) : SCENE.DUSK_UNKNOWN
   const brightFrac = bright / n
   const darkFrac = dark / n
   const dimFrac = dim / n
@@ -674,6 +691,8 @@ export function analyzeImage(img: AnalysisImage, opts: AnalyzeOptions = {}): Sta
     backlit:
       ramp(SCENE.BACKLIT_BRIGHT, brightFrac) * ramp(SCENE.BACKLIT_DARK, dimFrac) * (0.5 + 0.5 * ramp(SCENE.BACKLIT_CENTER, mean - centerMean)) * (1 - night),
     haze: ramp(SCENE.HAZE_VEIL, veil) * low(SCENE.HAZE_SPAN, span) * ramp(SCENE.HAZE_FLOOR, pct.p01),
+    // 중간 밝기가 낮고 밝은 곳이 좁다 × 촬영값이 말하는 장면 밝기
+    dusk: low(SCENE.DUSK_MID, pct.p50) * low(SCENE.DUSK_BRIGHT, brightFrac) * duskEvidence,
   }
   // 안개 낀 사진은 밝아도 하이키로 지키지 않는다
   scores.highKey *= 1 - scores.haze
@@ -708,9 +727,10 @@ export function analyzeImage(img: AnalysisImage, opts: AnalyzeOptions = {}): Sta
     linearSource: linear,
     whiteLevel: white,
     iso,
+    sceneEv,
     pct,
     mean,
-    logMeanEv: sumLog / n - Math.log2(0.18),
+    logMeanEv,
     clipHigh: clipHigh / n,
     clipLow: clipLow / n,
     srcClip: srcClip / n,

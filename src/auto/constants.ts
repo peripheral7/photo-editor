@@ -90,6 +90,10 @@ export const SCENE = {
   PAPER_SAT: [0.25, 0.4], // 밝은 절반의 채도가 낮다
   NOISE_EST_WEIGHT: 0.8,
   ISO: [400, 12800],
+  DUSK_MID: [0.24, 0.36], // 어두운 장면 — 중간 밝기
+  DUSK_BRIGHT: [0.05, 0.2], // 밝은 곳이 넓으면 어두운 장면이 아니라 역광 · 불빛
+  DUSK_EV: [8.5, 11.5], // 장면 밝기(EV100): 이보다 낮으면 저녁 · 실내, 높으면 낮(노출 실수)
+  DUSK_UNKNOWN: 1, // 촬영값이 없으면 어두운 장면으로 본다
 } as const
 
 /** 밝기 풀이 */
@@ -167,6 +171,13 @@ export const TONE = {
   CRUSH_LEVEL: 0.02, // 뭉친 검정
   CRUSH_ROOM: [0.01, 0.06], // 뭉친 비율 → 컨셉 블랙 몫
   HAZE_BLACK_KEEP: 0.5,
+  DUSK_EV_MAX: 0.8, // 어두운 장면(저녁 · 실내)의 노출 올림 상한
+  DUSK_MID_GAIN: 1.6, // 어두운 장면의 중간 밝기 상한 = 기본 모습 × 이 값
+  DUSK_CONTRAST_KEEP: 0.6, // 어두운 장면의 좁은 폭은 장면 성격
+  DUSK_WHITE_KEEP: 0.6,
+  DUSK_BLACK_KEEP: 0.3,
+  DUSK_ENDPOINT_LIMIT: 25, // 어두운 장면의 화이트 · 블랙 한계
+  DUSK_SHADOW_CUT: 0.4, // 어두운 장면에서 컨셉 그림자 몫을 줄이는 정도
 } as const
 
 /** 색 · 존재감 · 세부 */

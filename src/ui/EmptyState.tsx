@@ -6,6 +6,8 @@ import { MOD } from './shortcuts'
 
 const RAW_FORMATS = 'NEF · CR2 · CR3 · ARW · RAF · DNG · ORF · RW2 · PEF'
 const PLAIN_FORMATS = 'JPG · PNG · WebP · AVIF · HEIC · TIFF'
+/** public/licenses.txt — 하위 경로에 올려도 맞게 */
+export const LICENSES_URL = `${import.meta.env.BASE_URL}licenses.txt`
 
 export function EmptyState() {
   return (
@@ -27,6 +29,11 @@ export function EmptyState() {
           </div>
         </dl>
         <p className="empty-note">{t('사진은 이 기기 안에서만 처리해요.', 'Photos never leave this device.')}</p>
+        <p className="empty-note">
+          <a className="empty-link" href={LICENSES_URL} target="_blank" rel="noopener noreferrer">
+            {t('오픈소스 고지', 'Open-source notices')}
+          </a>
+        </p>
       </div>
     </div>
   )

@@ -83,10 +83,10 @@ async function renderStrips(renderer: Renderer, params: EditParams, source: Size
 }
 
 /** 미리보기 · 용량 재기에 쓸 그림(형식 · 품질과 무관) */
-export async function renderDraft(renderer: Renderer, params: EditParams, source: Size & { linearSource: boolean }, settings: ExportSettings, signal?: AbortSignal): Promise<Draft> {
+export async function renderDraft(renderer: Renderer, params: EditParams, source: Size & { linearSource: boolean }, settings: ExportSettings, signal?: AbortSignal, cacheKey?: string): Promise<Draft> {
   const plan = planSize(outputSize(params.geometry, source.width, source.height), settings)
   if (plan.width * plan.height <= EXACT_PIXELS) {
-    const { canvas } = await renderOne(renderer, params, source, settings, { signal })
+    const { canvas } = await renderOne(renderer, params, source, settings, { signal, cacheKey })
     return { canvas, plan, strips: null }
   }
   const { canvas } = await renderOne(renderer, params, source, settings, { previewEdge: PREVIEW_EDGE, signal })

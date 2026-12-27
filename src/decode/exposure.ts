@@ -23,16 +23,17 @@ export function percentile(p: Percentiles, q: number): number {
   return p.sorted[i] + (p.sorted[j] - p.sorted[i]) * (f - i)
 }
 
-/** 선형 16비트 RGB(A) 에서 밝기 표본을 뽑아 정렬 */
-export function lumaSamplesU16(data: Uint16Array, channels: number): Percentiles {
+/** 선형 16비트 RGB(A) 에서 밝기 표본을 뽑아 정렬. black = 버퍼의 0점(음수 밝기는 0 으로) */
+export function lumaSamplesU16(data: Uint16Array, channels: number, black = 0): Percentiles {
   const pixels = Math.floor(data.length / channels)
   const step = Math.max(1, Math.floor(pixels / SAMPLE_TARGET))
   const out = new Float32Array(Math.ceil(pixels / step))
   let n = 0
-  const k = 1 / 65535
+  const k = 1 / (65535 - black)
   for (let p = 0; p < pixels; p += step) {
     const i = p * channels
-    out[n++] = (LUMA_R * data[i] + LUMA_G * data[i + 1] + LUMA_B * data[i + 2]) * k
+    const y = (LUMA_R * data[i] + LUMA_G * data[i + 1] + LUMA_B * data[i + 2] - black) * k
+    out[n++] = y > 0 ? y : 0
   }
   const sorted = out.subarray(0, n)
   sorted.sort()

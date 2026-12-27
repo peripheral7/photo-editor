@@ -358,7 +358,7 @@ async function decodeRawFile(
       kind: 'raw',
       width: px.width,
       height: px.height,
-      pixels: { type: 'u16', data: px.data, channels: 3, linear: true },
+      pixels: { type: 'u16', data: px.data, channels: 3, linear: true, ...(px.black > 0 ? { black: px.black } : {}) },
       baseExposure: px.exposure.baseExposure,
       whiteLevel: px.exposure.whiteLevel,
       meta,
@@ -396,10 +396,12 @@ async function decodeRawFile(
 // ───────── 작은 그림 ─────────
 
 /** 선형 16비트 RGB → 기본 톤을 입힌 8비트 비트맵(내장 JPEG 이 없는 RAW 의 작은 그림) */
-async function linearToBitmap(data: Uint16Array, w: number, h: number, channels: number, baseExposure: number, whiteLevel: number): Promise<ImageBitmap> {
+async function linearToBitmap(data: Uint16Array, w: number, h: number, channels: number, baseExposure: number, whiteLevel: number, black = 0): Promise<ImageBitmap> {
   const lut = new Uint8Array(4096)
   const gain = Math.pow(2, baseExposure)
-  for (let i = 0; i < lut.length; i++) lut[i] = Math.round(linearToSrgb(baseCurve((i / (lut.length - 1)) * gain, whiteLevel)) * 255)
+  // 0점(black) 아래는 0
+  const b = black / 65535
+  for (let i = 0; i < lut.length; i++) lut[i] = Math.round(linearToSrgb(baseCurve((Math.max(0, i / (lut.length - 1) - b) / (1 - b)) * gain, whiteLevel)) * 255)
   const rgba = new Uint8ClampedArray(w * h * 4)
   for (let i = 0, o = 0; o < rgba.length; i += channels, o += 4) {
     rgba[o] = lut[data[i] >> 4]
@@ -414,7 +416,7 @@ async function imageToBitmap(img: DecodedImage): Promise<ImageBitmap> {
   const p = img.pixels
   if (p.type === 'bitmap') return p.bitmap
   if (p.type === 'u8') return createImageBitmap(new ImageData(new Uint8ClampedArray(p.data.buffer as ArrayBuffer, p.data.byteOffset, p.data.length), img.width, img.height))
-  if (p.linear) return linearToBitmap(p.data, img.width, img.height, p.channels, img.baseExposure, img.whiteLevel)
+  if (p.linear) return linearToBitmap(p.data, img.width, img.height, p.channels, img.baseExposure, img.whiteLevel, p.black ?? 0)
   const rgba = new Uint8ClampedArray(img.width * img.height * 4)
   for (let i = 0, o = 0; o < rgba.length; i += p.channels, o += 4) {
     rgba[o] = p.data[i] >> 8
@@ -467,7 +469,7 @@ function prepareFor(image: DecodedImage): Prepared | undefined {
   const p = image.pixels
   if (p.type !== 'u16' || !needsProxy(image.width, image.height)) return undefined
   try {
-    return prepareSource(p.data, p.channels, p.linear, image.width, image.height, { guides: true, baseExposure: p.linear ? image.baseExposure || 0 : 0 })
+    return prepareSource(p.data, p.channels, p.linear, image.width, image.height, { guides: true, baseExposure: p.linear ? image.baseExposure || 0 : 0, black: p.linear ? p.black : 0 })
   } catch {
     // 없어도 엔진이 스스로 만든다
     return undefined

@@ -34,6 +34,36 @@ describe('내보내기 설정', () => {
     expect(s.keepExif).toBe(true)
   })
 
+  it('위치 정보 빼기: 처음 값은 켬, 옛 저장 값에 없으면 켬', () => {
+    expect(DEFAULT_SETTINGS.stripGps).toBe(true)
+    expect(sanitizeSettings({}).stripGps).toBe(true)
+    expect(sanitizeSettings({ stripGps: 'no' }).stripGps).toBe(true)
+    expect(sanitizeSettings({ stripGps: false }).stripGps).toBe(false)
+    // 2차까지의 저장본(칸이 없다)
+    const old = { format: 'webp', quality: 72, sizeMode: 'fixed', percent: 50, absKind: 'long', absPixels: 1920, megapixels: 12, fixedW: 1920, fixedH: 1080, fit: 'contain', padColor: '#101010', upscale: false, suffix: '-web', keepExif: false }
+    const oldFav = { id: 'u:old', name: '옛 값', settings: { ...old } }
+    const st = loadExportStore(memory({ [STORE_KEY]: JSON.stringify({ last: old, favorites: [oldFav] }) }))
+    expect(st.last).toEqual({ ...old, stripGps: true })
+    // 옛 자주 쓰는 값은 그 칸을 덮지 않는다
+    expect('stripGps' in st.favorites[0].settings).toBe(false)
+    expect(applyFavorite({ ...DEFAULT_SETTINGS, stripGps: false }, st.favorites[0]).stripGps).toBe(false)
+    expect(matchesFavorite(applyFavorite(DEFAULT_SETTINGS, st.favorites[0]), st.favorites[0])).toBe(true)
+  })
+
+  it('위치 정보 빼기: 이전 값 · 자주 쓰는 값에 들어간다', () => {
+    const mem = memory()
+    const last = { ...DEFAULT_SETTINGS, stripGps: false }
+    saveExportStore({ last }, mem)
+    expect(loadExportStore(mem).last.stripGps).toBe(false)
+    const fav = makeFavorite('위치 남김', last, 'u:gps')!
+    expect(fav.settings.stripGps).toBe(false)
+    saveExportStore({ favorites: [fav] }, mem)
+    const back = loadExportStore(mem).favorites[0]
+    expect(back.settings.stripGps).toBe(false)
+    expect(applyFavorite(DEFAULT_SETTINGS, back).stripGps).toBe(false)
+    expect(matchesFavorite(DEFAULT_SETTINGS, back)).toBe(false)
+  })
+
   it('비율은 확대를 켜야 100 을 넘는다', () => {
     expect(sanitizeSettings({ percent: 250 }).percent).toBe(100)
     expect(sanitizeSettings({ percent: 250, upscale: true }).percent).toBe(250)

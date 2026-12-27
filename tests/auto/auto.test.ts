@@ -3,8 +3,10 @@ import sceneUrl from '../assets/scene.png?inline'
 import { analyze, AUTO_CONCEPTS, AUTO_SECTIONS, autoAdjust, autoTone, autoWb, MODEL, predict, suggestConcept } from '../../src/auto'
 import type { Stats } from '../../src/auto'
 import { CONCEPT_SPECS } from '../../src/auto/concepts'
+import { SCENE, TONE } from '../../src/auto/constants'
 import { baseCurve, wbGains } from '../../src/core/color'
 import { defaultParams, SLIDERS } from '../../src/core/defaults'
+import { applyPatch } from '../../src/looks'
 import type { AnalysisImage, EditParams, TonePart, TonePatch } from '../../src/core/types'
 import { readPng } from './png'
 import * as S from './synth'
@@ -22,7 +24,11 @@ const warmOf = (rgb: [number, number, number]): number => Math.log(rgb[0] / rgb[
 const afterWb = (img: AnalysisImage, p: TonePatch): [number, number, number] => S.neutralPatch(S.applyLinear(img, p.wb?.temp ?? 0, p.wb?.tint ?? 0, 0))
 
 const good = S.goodScene()
+const TONE_DUSK = { EV: SCENE.DUSK_EV, EV_MAX: TONE.DUSK_EV_MAX, MID_GAIN: TONE.DUSK_MID_GAIN, ENDPOINT_LIMIT: TONE.DUSK_ENDPOINT_LIMIT }
 const RAW = { linearSource: true, whiteLevel: 4 }
+// 촬영값: 맑은 낮(EV100 15) · 저녁(EV100 약 3)
+const DAY = { meta: { iso: 100, shutter: 1 / 500, aperture: 8 } as never }
+const EVENING = { meta: { iso: 3200, shutter: 1 / 60, aperture: 2.8 } as never }
 let png: AnalysisImage
 
 beforeAll(async () => {
@@ -38,6 +44,7 @@ const scenes = (): [string, AnalysisImage, Parameters<typeof analyze>[1]][] => [
   ['대비 낮게', S.flattened(good), {}],
   ['안개', S.hazed(good), {}],
   ['야경', S.nightScene(), { meta: { iso: 6400 } as never }],
+  ['저녁', S.duskScene(), EVENING],
   ['인물', S.portraitScene(), {}],
   ['역광', S.backlitScene(), {}],
   ['눈밭', S.snowScene(), {}],
@@ -46,13 +53,16 @@ const scenes = (): [string, AnalysisImage, Parameters<typeof analyze>[1]][] => [
   ['scene.png', png, {}],
 ]
 
+// 자동이 내는 것은 숫자 값뿐(색 알갱이 같은 켬/끔은 사용자 몫)
+const nums = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'number')) as T
+
 // ───────── 규격 ─────────
 
 function checkRange(p: TonePatch, label: string): void {
   const d = defaultParams()
   for (const sec of ['wb', 'light', 'presence', 'detail', 'effects'] as const) {
     const got = p[sec] as Record<string, number>
-    expect(Object.keys(got).sort(), `${label} ${sec} 키`).toEqual(Object.keys(d[sec]).sort())
+    expect(Object.keys(got).sort(), `${label} ${sec} 키`).toEqual(Object.keys(nums(d[sec])).sort())
     for (const [k, v] of Object.entries(got)) {
       const s = SLIDERS[`${sec}.${k}`]
       expect(Number.isFinite(v), `${label} ${sec}.${k}`).toBe(true)
@@ -108,7 +118,7 @@ describe('규격', () => {
 
   it('세기 0 = 기본값, 50 = 절반', () => {
     const d = defaultParams()
-    const want: TonePart = { wb: d.wb, light: d.light, presence: d.presence, curve: d.curve, hsl: d.hsl, grading: d.grading, mono: d.mono, detail: d.detail, effects: d.effects }
+    const want: TonePart = { wb: d.wb, light: d.light, presence: d.presence, curve: d.curve, hsl: d.hsl, grading: d.grading, mono: d.mono, detail: d.detail, effects: nums(d.effects) }
     const st = analyze(S.exposed(good, -2))
     for (const c of AUTO_CONCEPTS) expect(autoAdjust(st, c.id, { strength: 0 }), c.id).toEqual(want)
     const full = autoAdjust(st, 'vivid') as Full
@@ -117,6 +127,16 @@ describe('규격', () => {
     expect(Math.abs(half.presence.vibrance - full.presence.vibrance / 2)).toBeLessThanOrEqual(1)
     const more = autoAdjust(st, 'vivid', { strength: 150 }) as Full
     expect(more.light.exposure).toBeGreaterThan(full.light.exposure)
+  })
+
+  it('색 알갱이는 사용자 몫: 자동이 내지 않아 덮이지 않는다', () => {
+    const st = analyze(good)
+    for (const c of AUTO_CONCEPTS) expect('grainColor' in (autoAdjust(st, c.id).effects ?? {}), c.id).toBe(false)
+    const user = defaultParams()
+    user.effects.grainColor = true
+    const next = applyPatch(user, autoAdjust(st, 'film'))
+    expect(next.effects.grainColor).toBe(true)
+    expect(next.effects.grain).toBeGreaterThan(0)
   })
 
   it('autoTone 은 light 만, autoWb 는 wb 만', () => {
@@ -295,7 +315,7 @@ describe('자동조정: 방향과 크기', () => {
     expect(p.presence.dehaze).toBeLessThanOrEqual(3)
     expect(p.presence.clarity).toBe(0)
     expect(p.detail.sharpen).toBe(0)
-    expect(p.effects).toEqual(defaultParams().effects)
+    expect(p.effects).toEqual(nums(defaultParams().effects))
     expect(p.mono.on).toBe(false)
     const a = predict(st)!
     const b = predict(st, p)!
@@ -316,9 +336,11 @@ describe('자동조정: 방향과 크기', () => {
     expect(suggestConcept(st)).toBe('landscape')
   })
 
-  it('어두운 사진: 노출을 올리고, 덜 어두우면 덜 올린다', () => {
-    const d2 = run(S.exposed(good, -2))
-    const d1 = run(S.exposed(good, -1))
+  it('어둡게 찍힌 낮 사진(노출 실수): 노출을 올리고, 덜 어두우면 덜 올린다', () => {
+    const d2 = run(S.exposed(good, -2), 'balanced', DAY)
+    const d1 = run(S.exposed(good, -1), 'balanced', DAY)
+    expect(d2.st.sceneEv).toBeGreaterThan(11.5)
+    expect(d2.st.scores.dusk).toBe(0)
     expect(d2.p.light.exposure).toBeGreaterThanOrEqual(1)
     expect(d2.p.light.exposure).toBeLessThanOrEqual(2.2)
     expect(d1.p.light.exposure).toBeGreaterThanOrEqual(0.3)
@@ -333,9 +355,71 @@ describe('자동조정: 방향과 크기', () => {
     expect(after.hot).toBeLessThan(0.01)
     // 올려서 드러나는 노이즈
     expect(d2.p.detail.noise).toBeGreaterThan(0)
-    const dp = run(S.exposed(png, -2))
+    const dp = run(S.exposed(png, -2), 'balanced', DAY)
     expect(dp.p.light.exposure).toBeGreaterThanOrEqual(1.2)
     expect(predict(dp.st, dp.p)!.mid).toBeGreaterThan(0.38)
+  })
+
+  it('어두운 장면(저녁 · 실내): 조금만 올리고 대비 · 끝점을 끝까지 밀지 않는다', () => {
+    const eve = run(S.duskScene(), 'balanced', EVENING)
+    expect(eve.st.sceneEv).toBeLessThan(TONE_DUSK.EV[0])
+    expect(eve.st.scores.dusk).toBeGreaterThan(0.9)
+    expect(eve.st.flags.night).toBe(false)
+    const before = predict(eve.st)!
+    const after = predict(eve.st, eve.p)!
+    // 올리되 상한 안에서
+    expect(eve.p.light.exposure).toBeGreaterThanOrEqual(0.3)
+    expect(eve.p.light.exposure).toBeLessThanOrEqual(TONE_DUSK.EV_MAX + 0.05)
+    expect(after.mid).toBeGreaterThan(before.mid)
+    expect(after.p50).toBeLessThanOrEqual(before.p50 * TONE_DUSK.MID_GAIN)
+    expect(eve.p.light.whites).toBeLessThanOrEqual(TONE_DUSK.ENDPOINT_LIMIT)
+    expect(eve.p.light.blacks).toBeGreaterThanOrEqual(-TONE_DUSK.ENDPOINT_LIMIT)
+    expect(eve.p.light.shadows).toBeLessThanOrEqual(15)
+    expect(after.hot).toBeLessThan(0.01)
+    // 같은 그림이라도 촬영값이 낮이면 노출 실수로 보고 다 고친다
+    const day = run(S.duskScene(), 'balanced', DAY)
+    expect(day.st.scores.dusk).toBe(0)
+    expect(day.p.light.exposure).toBeGreaterThan(eve.p.light.exposure + 0.6)
+    expect(day.p.light.contrast).toBeGreaterThan(eve.p.light.contrast)
+    expect(day.p.light.whites).toBeGreaterThan(eve.p.light.whites)
+    // 촬영값이 없으면 어두운 장면으로 본다
+    const bare = run(S.duskScene())
+    expect(bare.st.sceneEv).toBeNull()
+    expect(bare.p.light).toEqual(eve.p.light)
+    const bare2 = run(S.exposed(good, -2))
+    expect(bare2.p.light.exposure).toBeGreaterThanOrEqual(0.5)
+    expect(bare2.p.light.exposure).toBeLessThanOrEqual(0.95)
+    expect(predict(bare2.st, bare2.p)!.mid).toBeLessThan(predict(bare2.st)!.mid * TONE_DUSK.MID_GAIN)
+    // 조금 어두운 사진은 묶지 않는다
+    expect(run(S.exposed(good, -1)).st.scores.dusk).toBeLessThan(0.1)
+    // 밝은 곳이 넓으면(역광) 어두운 장면이 아니다
+    expect((analyze(S.backlitScene(), EVENING) as Stats).scores.dusk).toBe(0)
+  })
+
+  it('어두운 장면의 컨셉: 야경은 더 어둡게, 역광 살리기는 더 밝게, 어느 것도 끝까지 밀지 않는다', () => {
+    const st = analyze(S.duskScene(), EVENING) as Stats
+    const before = predict(st)!
+    const of = (id: string): { p: Full; mid: number; p50: number } => {
+      const p = autoAdjust(st, id) as Full
+      const a = predict(st, p)!
+      return { p, mid: a.mid, p50: a.p50 }
+    }
+    const bal = of('balanced')
+    const night = of('night')
+    const back = of('backlight')
+    expect(night.p.light.exposure).toBeLessThan(bal.p.light.exposure)
+    expect(night.mid).toBeLessThan(bal.mid)
+    expect(back.p.light.exposure).toBeGreaterThan(bal.p.light.exposure + 0.3)
+    expect(back.mid).toBeGreaterThan(bal.mid + 0.04)
+    for (const c of AUTO_CONCEPTS) {
+      const r = of(c.id)
+      const loose = c.id === 'backlight'
+      expect(r.p.light.exposure, `${c.id} 노출`).toBeLessThanOrEqual(loose ? 1.6 : TONE_DUSK.EV_MAX + 0.05)
+      expect(r.p50, `${c.id} 중간 밝기`).toBeLessThanOrEqual(before.p50 * (loose ? 2.2 : TONE_DUSK.MID_GAIN))
+      expect(r.p.light.whites, `${c.id} 화이트`).toBeLessThan(40)
+      expect(r.p.light.blacks, `${c.id} 블랙`).toBeGreaterThan(-40)
+      expect(r.p.light.contrast, `${c.id} 대비`).toBeLessThanOrEqual(45)
+    }
   })
 
   it('밝은 사진: 노출을 내린다(넘친 흰색은 회색으로 만들지 않을 만큼)', () => {
@@ -524,7 +608,7 @@ describe('자동조정: 방향과 크기', () => {
     expect(ok.p.detail.colorNoise).toBeGreaterThanOrEqual(20)
     expect(Math.abs(ok.p.light.exposure)).toBeLessThanOrEqual(0.35)
     // 합성 RAW 는 화면 값을 장면 값으로 쓴 것이라 기본 톤의 대비가 한 번 더 걸린다(99% 밝기가 높아 덜 당긴다)
-    const dark = run(S.rawScene(-1.5), 'balanced', RAW)
+    const dark = run(S.rawScene(-1.5), 'balanced', { ...RAW, ...DAY })
     expect(dark.p.light.exposure).toBeGreaterThanOrEqual(0.2)
     expect(dark.p.light.exposure).toBeLessThanOrEqual(1.6)
     expect(predict(dark.st, dark.p)!.mid).toBeGreaterThan(predict(dark.st)!.mid + 0.05)
@@ -617,8 +701,10 @@ describe('컨셉', () => {
         const paper = c.id === 'clean' && st.paper > 0.15
         if (!paper) {
           expect(after.hot, `${name}/${c.id} 넘침`).toBeLessThan(0.03)
+          // 어두운 장면은 어둡게 남는다
+          if (st.scores.dusk >= 0.5) expect(after.mid, `${name}/${c.id} 저녁`).toBeGreaterThan(before.mid - 0.03)
+          else if (!st.flags.night && !st.flags.highKey && !st.flags.hazy) expect(after.mid, `${name}/${c.id} 어두움`).toBeGreaterThan(0.28)
           if (!st.flags.night && !st.flags.highKey && !st.flags.hazy) {
-            expect(after.mid, `${name}/${c.id} 어두움`).toBeGreaterThan(0.28)
             expect(after.mid, `${name}/${c.id} 밝음`).toBeLessThan(0.68)
           }
         }

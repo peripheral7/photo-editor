@@ -15,7 +15,7 @@
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
 import { DEFAULT_FLAGS, defaultMask, defaultParams } from '../core/defaults'
-import { flipView, orientedSize, outputSize, rotateView, rotatedBounds, type Size } from '../core/geometry'
+import { flipView, orientedSize, outputSize, rotateView, rotatedBounds, shrinkCrop, type Size } from '../core/geometry'
 import { getAt, paramsEqual, sanitizeParams, setAt } from '../core/params'
 import {
   MAX_MASKS,
@@ -175,9 +175,26 @@ export function effectiveParams(doc: Pick<Doc, 'params' | 'disabled'>): EditPara
 }
 
 /** 설정 넣기: source 의 값에서 기하 · 부분 보정은 scope 가 켰을 때만 가져온다 */
-export function mergeSettings(target: EditParams, source: EditParams, scope: SettingsScope = {}): EditParams {
+export function mergeSettings(target: EditParams, source: EditParams, scope: SettingsScope = {}, size?: Size): EditParams {
   const src = structuredClone(source)
-  return { ...src, geometry: scope.geometry ? src.geometry : target.geometry, masks: scope.masks ? src.masks : target.masks }
+  // 받은 틀을 대상 사진 크기에 다시 맞춘다
+  const geometry = scope.geometry ? (size ? fitGeometry(src.geometry, size.width, size.height) : src.geometry) : target.geometry
+  return { ...src, geometry, masks: scope.masks ? src.masks : target.masks }
+}
+
+const fitted = new WeakMap<Geometry, { width: number; height: number; out: Geometry }>()
+const safeParams = new WeakMap<EditParams, EditParams>()
+
+/** 틀이 그림 밖이면 중심을 둔 채 줄인 기하(안이면 같은 객체). width · height = 원본 화소 */
+export function fitGeometry(g: Geometry, width: number, height: number): Geometry {
+  if (width <= 0 || height <= 0) return g
+  const hit = fitted.get(g)
+  if (hit && hit.width === width && hit.height === height) return hit.out
+  const o = orientedSize(g, width, height)
+  const crop = shrinkCrop(g.crop, o.width, o.height, g)
+  const out = crop === g.crop ? g : { ...g, crop }
+  fitted.set(g, { width, height, out })
+  return out
 }
 
 export interface EditorState {
@@ -925,7 +942,7 @@ export const useEditor = create<EditorState>()(
         const g = d ? d.params.geometry : DEFAULTS.geometry
         if (!d || get().tool !== 'crop' || d.width === 0) return g
         const o = orientedSize(g, d.width, d.height)
-        return { ...g, crop: rotatedBounds(o.width, o.height, g.straighten) }
+        return { ...g, crop: rotatedBounds(o.width, o.height, g) }
       },
 
       // ───────── 그리기 ─────────
@@ -945,8 +962,16 @@ export const useEditor = create<EditorState>()(
         if (!d) return DEFAULTS
         const p = effectiveParams(d)
         // 지운 LUT 는 없는 것으로
-        if (p.lut.id && !get().luts.some((l) => l.id === p.lut.id)) return { ...p, lut: { ...p.lut, id: null } }
-        return p
+        const lutGone = !!p.lut.id && !get().luts.some((l) => l.id === p.lut.id)
+        // 그림 밖 틀(다른 비율 사진에서 온 설정 · 저장본) 안전망
+        const geometry = fitGeometry(p.geometry, d.width, d.height)
+        if (!lutGone && geometry === p.geometry) return p
+        const key = lutGone ? null : p
+        const hit = key ? safeParams.get(key) : undefined
+        if (hit && hit.geometry === geometry) return hit
+        const out = { ...p, geometry, lut: lutGone ? { ...p.lut, id: null } : p.lut }
+        if (key) safeParams.set(key, out)
+        return out
       },
 
       resolved: (docId) => {
@@ -1057,7 +1082,7 @@ export const useEditor = create<EditorState>()(
           get().toast(t('복사한 설정이 없어요.', 'No copied settings.'), 'info')
           return
         }
-        applyTo(d, mergeSettings(d.params, clip.params, scope), L_PASTE, { auto: noAuto(), disabled: [...clip.disabled] })
+        applyTo(d, mergeSettings(d.params, clip.params, scope, d), L_PASTE, { auto: noAuto(), disabled: [...clip.disabled] })
         get().toast(t('설정을 붙여 넣었어요.', 'Settings pasted.'), 'ok', { label: t('되돌리기', 'Undo'), run: () => get().undo() })
       },
 
@@ -1070,7 +1095,7 @@ export const useEditor = create<EditorState>()(
           const target = findDoc(id)
           const from = findDoc()
           if (!target || !from || target.id === from.id) continue
-          applyTo(target, mergeSettings(target.params, from.params, scope), L_SYNC, { auto: noAuto(), disabled: [...from.disabled] })
+          applyTo(target, mergeSettings(target.params, from.params, scope, target), L_SYNC, { auto: noAuto(), disabled: [...from.disabled] })
           count++
         }
         if (count > 0) get().toast(t(`사진 ${count}장에 지금 설정을 넣었어요.`, `Applied these settings to ${count} photo(s).`), 'ok')
@@ -1098,7 +1123,7 @@ export const useEditor = create<EditorState>()(
         const d = findDoc()
         const preset = get().presets.find((x) => x.id === id)
         if (!d || !preset) return
-        applyTo(d, mergeSettings(d.params, sanitizeParams(preset.params), preset.scope), { ko: preset.name, en: preset.name }, { auto: noAuto(), disabled: [] })
+        applyTo(d, mergeSettings(d.params, sanitizeParams(preset.params), preset.scope, d), { ko: preset.name, en: preset.name }, { auto: noAuto(), disabled: [] })
       },
 
       renamePreset: (id, name) => {

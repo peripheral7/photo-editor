@@ -1,0 +1,31 @@
+/* 자동 · 필터 탭 아래 그레인 한 줄 — 넓은 화면은 패널 바닥에 붙는다 */
+
+.grain-row {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  margin-top: auto;
+  padding: var(--sp-2) var(--sp-3);
+  border-top: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+
+/* 바닥까지 밀어 내릴 자리 */
+.auto:has(> .grain-row),
+.looks:has(> .grain-row) {
+  min-height: 100%;
+}
+
+/* 휴대폰: 줄 흐름 그대로, 세기 아래 */
+@media (max-width: 760px) {
+  .grain-row {
+    position: static;
+    order: 2;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+}

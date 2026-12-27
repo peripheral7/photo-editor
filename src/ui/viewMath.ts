@@ -3,7 +3,7 @@
 // 좌표계 넷:
 //   screen    보기 창(.viewport) 왼쪽 위 기준 CSS 화소 — 오버레이 안에서 left/top 으로 그대로 쓴다
 //   uv        결과 그림 0..1(화면용 기하로 자른 뒤)
-//   tilted    기울인 좌표계 0..1 — CropRect 가 사는 곳(types.ts CropRect 주석)
+//   tilted    결과 평면 0..1(원근 → 기울임을 건 뒤, 원근이 0 이면 기울인 좌표계) — CropRect 가 사는 곳(types.ts CropRect 주석)
 //   oriented  방향 잡은 그림 0..1 — LocalMask 좌표 · renderer.sampleSource(u, v)
 //
 // 쓰는 법:

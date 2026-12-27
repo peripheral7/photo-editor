@@ -33,7 +33,7 @@ import {
   type Target,
 } from './glutil'
 import { buildGuides, type GuideMaps } from './guides'
-import { boxDownscale, u16HalfLut, u16RowsToHalf } from './half'
+import { blackOf, boxDownscale, u16HalfLut, u16RowsToHalf } from './half'
 import { areaResample, needsProxy, preparedFor, prepareSource, scaled } from './prepare'
 import {
   BLOOM_EDGE,
@@ -52,6 +52,10 @@ import {
   INTERACTIVE_VERY_SLOW_MS,
   PICK_EDGE,
   TILE,
+  TILE_BUDGET_MS,
+  TILE_GROW_SHARE,
+  TILE_MIN,
+  TILE_START,
   UPLOAD_MAX_WAIT_MS,
   UPLOAD_POLL_MS,
   UPLOAD_QUIET_MS,
@@ -414,7 +418,7 @@ export class GlRenderer implements Renderer {
     this.timings.slice = 0
     // 큰 16비트 원본: 줄인 대신 판을 먼저, 온 크기는 뒤에서 나눠 올린다(화면이 멈추지 않게)
     if (px.type === 'u16' && this.caps.floatTargets && tw === img.width && th === img.height && needsProxy(tw, th) && !this.opts.syncUpload && this.noDefer !== img) {
-      this.uploadDeferred(img, px.data, px.channels, px.linear)
+      this.uploadDeferred(img, px.data, px.channels, px.linear, blackOf(px))
       return
     }
     let tex: WebGLTexture | null = null
@@ -486,11 +490,11 @@ export class GlRenderer implements Renderer {
 
   // ───────── 큰 원본: 대신 판 먼저, 온 크기는 뒤에서 ─────────
 
-  private uploadDeferred(img: DecodedImage, data: Uint16Array, channels: 3 | 4, linear: boolean): void {
+  private uploadDeferred(img: DecodedImage, data: Uint16Array, channels: 3 | 4, linear: boolean, black: number): void {
     const gl = this.gl
     const t0 = performance.now()
     // 디코드 워커가 붙여 둔 자료가 있으면 그대로, 없으면 여기서 대신 판만 만든다(길잡이는 뒤에)
-    const prep = preparedFor(img) ?? prepareSource(data, channels, linear, img.width, img.height)
+    const prep = preparedFor(img) ?? prepareSource(data, channels, linear, img.width, img.height, { black })
     const pw = prep.width
     const ph = prep.height
     const tex = makeTexture(gl, gl.LINEAR_MIPMAP_LINEAR)
@@ -519,7 +523,7 @@ export class GlRenderer implements Renderer {
     const tw = img.width
     const th = img.height
     const rows = Math.max(1, Math.min(th, Math.floor((1 << 19) / tw)))
-    this.pending = { tex: null, tw, th, row: 0, rows, data, channels, lut: u16HalfLut(linear), buf: new Uint16Array(tw * rows * 4), guideA: null, fence: null, done: false, t0, longest: 0 }
+    this.pending = { tex: null, tw, th, row: 0, rows, data, channels, lut: u16HalfLut(linear, black), buf: new Uint16Array(tw * rows * 4), guideA: null, fence: null, done: false, t0, longest: 0 }
     this.schedulePump(UPLOAD_POLL_MS)
   }
 
@@ -712,7 +716,7 @@ export class GlRenderer implements Renderer {
     const mips = this.caps.floatTargets
     if (!mips) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texStorage2D(gl.TEXTURE_2D, mips ? levels : 1, gl.RGBA16F, tw, th)
-    const lut = u16HalfLut(px.linear)
+    const lut = u16HalfLut(px.linear, blackOf(px))
     const rows = Math.max(1, Math.min(th, Math.floor((1 << 20) / tw)))
     const buf = new Uint16Array(tw * rows * 4)
     for (let y = 0; y < th; y += rows) {
@@ -1254,31 +1258,45 @@ export class GlRenderer implements Renderer {
       typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H })
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
     if (!ctx) throw new Error('engine: 결과를 담을 캔버스를 만들 수 없다')
-    const tile = Math.max(64, Math.min(this.opts.tile ?? TILE, this.caps.maxTextureSize))
+    const cap = Math.max(64, Math.min(this.opts.tile ?? TILE, this.caps.maxTextureSize))
+    // 타일 크기를 정해 주지 않았으면 걸린 시간을 재서 줄마다 고른다(타일 사이에 화면이 그려진다)
+    const adaptive = this.opts.tile === undefined
+    let tile = adaptive ? Math.min(cap, TILE_START) : cap
     const st = newState()
-    const total = Math.ceil(W / tile) * Math.ceil(H / tile)
+    const total = W * H
     let done = 0
     this.exporting++
     try {
-      for (let ty = 0; ty < H; ty += tile) {
-        for (let tx = 0; tx < W; tx += tile) {
+      for (let ty = 0; ty < H; ) {
+        const edge = tile
+        // 꽉 찬 타일 가운데 가장 오래 걸린 것
+        let slowest = 0
+        for (let tx = 0; tx < W; tx += edge) {
           if (opts.signal?.aborted) throw abortError()
           if (this.lost || this.disposed || !this.src || this.imageGen !== gen) throw new Error('engine: 내보내는 동안 그림이 바뀌었다')
-          const tw = Math.min(tile, W - tx)
-          const th = Math.min(tile, H - ty)
+          const tw = Math.min(edge, W - tx)
+          const th = Math.min(edge, H - ty)
+          const began = performance.now()
           // 사이에 화면을 그렸을 수 있으니 타일마다 상태를 다시 묶는다
           this.prepare(st, p, null)
           this.bloom(st, p, BLOOM_EDGE)
-          this.tileTarget = ensureTarget(gl, this.tileTarget, tile, tile, gl.RGBA8, gl.NEAREST)
+          this.tileTarget = ensureTarget(gl, this.tileTarget, edge, edge, gl.RGBA8, gl.NEAREST)
           gl.disable(gl.SCISSOR_TEST)
           this.draw(st, p, { targetW: tw, targetH: th, originX: tx, originY: ty, outW: W, outH: H, scale: k, flipY: false, premul: false, outMode: 0 }, this.tileTarget.fbo)
           const data = new Uint8ClampedArray(tw * th * 4)
           gl.readPixels(0, 0, tw, th, gl.RGBA, gl.UNSIGNED_BYTE, data)
           gl.bindFramebuffer(gl.FRAMEBUFFER, null)
           ctx.putImageData(new ImageData(data, tw, th), tx, ty)
-          done++
+          // 첫 타일은 준비 시간이 섞여 있어 다른 타일이 있으면 뺀다
+          if (tw === edge && th === edge && (done > 0 || tx + edge >= W)) slowest = Math.max(slowest, performance.now() - began)
+          done += tw * th
           opts.onProgress?.(done / total)
           if (done < total) await nextTick()
+        }
+        ty += edge
+        if (adaptive && slowest > 0) {
+          if (slowest > TILE_BUDGET_MS) tile = Math.max(Math.min(cap, TILE_MIN), edge >> 1)
+          else if (slowest < TILE_BUDGET_MS * TILE_GROW_SHARE) tile = Math.min(cap, edge << 1)
         }
       }
     } finally {

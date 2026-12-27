@@ -116,6 +116,67 @@ describe.skipIf(!hasBrowser)('engine (헤드리스 Chromium)', () => {
     expect(r.bounds.center).toBe(255)
   }, 120_000)
 
+  it('④-2 원근: 격자가 식대로 · 밉 · 부분 보정 · 타일 이음매', async () => {
+    type Cmp = { mean: number; max: number; alphaBad: number; inside: number; outside: number; size: number[]; want: number[] }
+    type Dots = { worst: number; mean: number; found: number }
+    type Opaque = { max: number; mean: number; alphaDiff: number; opaque: number }
+    const r = await s.run<
+      Record<string, Cmp> & {
+        dotsFull: Dots
+        dotsThumb: Dots
+        dotsPlain: Dots
+        mask: { err: number; weight: number }
+        lod: Record<'top' | 'center' | 'bottom', { foot: number; got: number; ref: number }>
+        tiny: Diff
+        tinyBounds: Opaque
+        differs: number
+        tiles: Diff & { count: number }
+        tilesBounds: Opaque
+        tilesSmall: Diff
+        histogram: { total: number; sample: boolean[] }
+      }
+    >('perspective')
+    // 느린 무늬: 결과 화소마다 core 식(z 나눗셈)으로 구한 자리의 값
+    for (const k of ['vertical', 'negative', 'horizontal', 'both', 'turned', 'bounds']) {
+      expect(r[k].size, k).toEqual(r[k].want)
+      expect(r[k].mean, k).toBeLessThan(0.6)
+      expect(r[k].max, k).toBeLessThanOrEqual(3)
+      expect(r[k].alphaBad, k).toBe(0)
+      expect(r[k].inside, k).toBeGreaterThan(0.5)
+    }
+    // 자르기 화면: 그림 밖은 투명
+    expect(r.bounds.outside).toBeGreaterThan(0.1)
+    // 격자 점의 무게중심이 식의 자리에서 0.25 화소 안(온 크기 · 썸네일)
+    for (const k of ['dotsFull', 'dotsThumb', 'dotsPlain'] as const) {
+      expect(r[k].found, k).toBe(20)
+      expect(r[k].worst, k).toBeLessThan(0.25)
+    }
+    // 부분 보정 범위는 그림에 붙어 따라간다
+    expect(r.mask.weight).toBeGreaterThan(1000)
+    expect(r.mask.err).toBeLessThan(1.5)
+    // 밉: 줄어든 쪽(위)도 늘어난 쪽(아래)도 같은 축소율의 평평한 그림과 같은 만큼만 남는다(지글거림 · 뭉개짐 없음)
+    expect(r.lod.top.foot).toBeGreaterThan(r.lod.bottom.foot * 1.3)
+    for (const k of ['top', 'center', 'bottom'] as const) {
+      expect(r.lod[k].got / r.lod[k].ref, k).toBeGreaterThan(0.88)
+      expect(r.lod[k].got / r.lod[k].ref, k).toBeLessThan(1.12)
+    }
+    expect(r.lod.bottom.ref).toBeGreaterThan(r.lod.top.ref * 1.4)
+    // 아주 작은 원근 = 원근 없음
+    expect(r.tiny.max).toBeLessThanOrEqual(1)
+    expect(r.tinyBounds.max).toBeLessThanOrEqual(1)
+    expect(r.tinyBounds.alphaDiff).toBeLessThanOrEqual(1)
+    expect(r.differs).toBeGreaterThan(0.5)
+    // 타일 내보내기 = 한 장 그리기
+    expect(r.tiles.count).toBeGreaterThan(20)
+    expect(r.tiles.max).toBeLessThanOrEqual(1)
+    expect(r.tilesBounds.max).toBeLessThanOrEqual(1)
+    expect(r.tilesBounds.alphaDiff).toBeLessThanOrEqual(1)
+    expect(r.tilesBounds.opaque).toBeGreaterThan(0.5)
+    expect(r.tilesSmall.max).toBeLessThanOrEqual(1)
+    expect(r.histogram.total).toBeGreaterThan(1000)
+    expect(r.histogram.sample).toEqual([true, true, true])
+  }, 240_000)
+
   it('⑤ 선형 16비트 원본 + 기본 톤', async () => {
     const r = await s.run<{
       expect: number[]
@@ -253,6 +314,22 @@ describe.skipIf(!hasBrowser)('engine (헤드리스 Chromium)', () => {
     expect(r.released.scale).toBe(1)
     expect(r.againVsFull.max).toBe(0)
   }, 180_000)
+
+  it('⑨ 부호 있는 원본(0점이 있는 선형 16비트): 평균한 뒤에만 0 에서 자른다', async () => {
+    const r = await s.run<Num>('signedSource')
+    for (const k of ['small', 'big']) {
+      // 맞춤 화면 · 분석 그림: 노이즈 없는 그림과 같은 밝기(화소마다 자른 뒤 평균하면 1.5배쯤 뜬다)
+      expect(Math.abs(r[`${k}_fit`]), `${k} fit`).toBeLessThan(3)
+      expect(r[`${k}_clean`], `${k} clean`).toBeGreaterThan(40)
+      expect(r[`${k}_analysis`], `${k} analysis`).toBeGreaterThan(0.95)
+      expect(r[`${k}_analysis`], `${k} analysis`).toBeLessThan(1.08)
+      // 100%: 노이즈 줄이기를 끄면 검은 점(화소마다 자름), 켜면 사라지고 밝기 · 색이 참값 가까이
+      expect(r[`${k}_offBlack`], `${k} off`).toBeGreaterThan(0.08)
+      expect(r[`${k}_onBlack`], `${k} on`).toBeLessThan(0.005)
+      expect(Math.abs(r[`${k}_onMean`]), `${k} mean`).toBeLessThan(6)
+      expect(r[`${k}_onSat`], `${k} sat`).toBeLessThan(r[`${k}_offSat`] * 0.2)
+    }
+  }, 120_000)
 
   it('실수 판이 없는 기기에서도 돈다', async () => {
     const r = await s.run<Record<string, unknown>>('noFloat')

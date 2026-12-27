@@ -85,6 +85,8 @@ function solveLight(st: Stats, spec: ConceptSpec, sim: Sim, gains: readonly numb
   const sc = st.scores
   const tone = spec.tone
   const skinF = ramp(COLOR.SKIN_AREA, st.skin) * spec.skinProtect
+  // 어두운 장면(저녁 · 실내)은 올림에 상한
+  const dusk = sc.dusk * tone.dusk
 
   // 지금 모습
   sim.setGains([1, 1, 1])
@@ -107,11 +109,15 @@ function solveLight(st: Stats, spec: ConceptSpec, sim: Sim, gains: readonly numb
   let delta = Math.sign(raw) * Math.max(0, Math.abs(raw) - T.MID_DEADBAND * (1 - fix))
   if (delta < 0) delta *= ramp(T.DARKEN_TOP, top) * (1 - T.CLIP_KEEP * ramp(T.CLIP_AREA, st.srcClip))
   const pull = Math.min(1, lerp(T.PULL_KEEP, T.PULL_FIX, fix) * tone.pull)
-  const target = clamp(cur + delta * pull + tone.midShift, T.TARGET_RANGE[0], T.TARGET_RANGE[1])
+  // 덜 당기는 컨셉(야경)은 상한도 그만큼 낮다
+  const duskPull = Math.min(1, tone.pull)
+  let goal = cur + delta * pull
+  if (goal > cur) goal = lerp(goal, Math.min(goal, cur * lerp(1, T.DUSK_MID_GAIN, duskPull)), dusk)
+  const target = clamp(goal + tone.midShift, T.TARGET_RANGE[0], T.TARGET_RANGE[1])
   // 밝은 곳까지 다 쓴 사진을 밝힐 때는 노출과 그림자가 나눠 맡는다
   const share = target > cur ? lerp(T.EXPOSURE_SHARE, 1, fix) : 1
   const targetEv = cur + (target - cur) * share
-  const evMax = lerp(T.EV_MAX, T.NIGHT_EV_MAX, sc.night)
+  const evMax = Math.min(lerp(T.EV_MAX, T.NIGHT_EV_MAX, sc.night), lerp(T.EV_MAX, T.DUSK_EV_MAX * duskPull, dusk))
 
   sim.setGains(gains)
   sim.run(ZERO_SIM)
@@ -160,17 +166,19 @@ function solveLight(st: Stats, spec: ConceptSpec, sim: Sim, gains: readonly numb
     const noSh = sim.run({ ...p, shadows: 0 })
     const darkFrac = noSh.below(ANALYZE.DARK_LEVEL)
     const short = anchor ? 0 : target - noSh.mid()
-    const dusk = Math.max(sc.night, sc.lowKey)
-    const shMass = T.SH_MASS_MAX * ramp(T.SH_MASS, darkFrac) * (1 - T.SH_NIGHT_KEEP * dusk)
+    const keepDark = Math.max(sc.night, sc.lowKey, dusk)
+    const shMass = T.SH_MASS_MAX * ramp(T.SH_MASS, darkFrac) * (1 - T.SH_NIGHT_KEEP * keepDark)
     let shNeed = 0
     if (short > T.ENDPOINT_TOL) {
       // 노출만으로 목표에 갔다면 어두운 쪽이 닿았을 밝기까지 연다(밝은 곳은 그대로 둔 채)
       const evFull = bisect((ev) => sim.run({ ...p, ev, shadows: 0 }).mid() - target, p.ev, T.EV_MAX)
       const lowGoal = sim.run({ ...p, ev: evFull, shadows: 0 }).pct(T.SHADOW_Q)
-      shNeed = bisect((x) => sim.run({ ...p, shadows: x }).pct(T.SHADOW_Q) - lowGoal, 0, lerp(T.SH_LIMIT, T.SH_NIGHT_LIMIT, dusk))
+      // 상한에 걸려 모자란 밝기는 그림자로 메우지 않는다
+      shNeed = bisect((x) => sim.run({ ...p, shadows: x }).pct(T.SHADOW_Q) - lowGoal, 0, lerp(T.SH_LIMIT, T.SH_NIGHT_LIMIT, keepDark)) * (1 - dusk)
     }
     const shBase = Math.max(shMass, shNeed) + T.SH_BACKLIT * sc.backlit
-    p.shadows = clamp(shBase + roomed(tone.shadows, ramp(T.SH_ROOM, darkFrac)) * (tone.shadows > 0 ? 1 - Math.min(1, shBase / T.SH_LIMIT) * T.SH_SHARE_CUT : 1), -100, 100)
+    const shAdd = roomed(tone.shadows, ramp(T.SH_ROOM, darkFrac)) * (tone.shadows > 0 ? (1 - Math.min(1, shBase / T.SH_LIMIT) * T.SH_SHARE_CUT) * (1 - T.DUSK_SHADOW_CUT * dusk) : 1)
+    p.shadows = clamp(shBase + shAdd, -100, 100)
     midKeep = clamp(sim.run({ ...p, contrast: 0, whites: 0, blacks: 0 }).mid(), Math.min(target, targetEv), Math.max(target, targetEv))
 
     // 대비 폭
@@ -184,7 +192,7 @@ function solveLight(st: Stats, spec: ConceptSpec, sim: Sim, gains: readonly numb
     const lack = T.SPAN_TARGET + tone.span - span0 - T.SPAN_DEADBAND
     if (lack > 0) {
       // 야경 · 하이키의 좁은 폭은 장면 성격, 피부가 넓으면 대비를 아낀다
-      const keep = (1 - sc.night) * (1 - T.CONTRAST_HIGHKEY_CUT * sc.highKey) * (1 - T.CONTRAST_SKIN_CUT * skinF)
+      const keep = (1 - sc.night) * (1 - T.DUSK_CONTRAST_KEEP * dusk) * (1 - T.CONTRAST_HIGHKEY_CUT * sc.highKey) * (1 - T.CONTRAST_SKIN_CUT * skinF)
       const goal = span0 + lack * T.CONTRAST_PULL * keep
       c = Math.min(T.CONTRAST_GAIN * lack * keep, bisect((x) => show({ ...p, contrast: x }).span() - goal, 0, T.CONTRAST_MAX * keep))
     } else if (span0 > T.SPAN_HIGH) {
@@ -196,8 +204,8 @@ function solveLight(st: Stats, spec: ConceptSpec, sim: Sim, gains: readonly numb
     const wq = show({ ...p, whites: 0 }).pct(T.WHITE_Q)
     let wv = 0
     if (wq < T.WHITE_TARGET - T.ENDPOINT_TOL) {
-      const goal = wq + (T.WHITE_TARGET - wq) * T.ENDPOINT_PULL * tone.endpoint * (1 - T.NIGHT_WHITE_KEEP * sc.night)
-      wv = bisect((x) => show({ ...p, whites: x }).pct(T.WHITE_Q) - goal, 0, T.WHITES_LIMIT)
+      const goal = wq + (T.WHITE_TARGET - wq) * T.ENDPOINT_PULL * tone.endpoint * (1 - T.NIGHT_WHITE_KEEP * sc.night) * (1 - T.DUSK_WHITE_KEEP * dusk)
+      wv = bisect((x) => show({ ...p, whites: x }).pct(T.WHITE_Q) - goal, 0, lerp(T.WHITES_LIMIT, T.DUSK_ENDPOINT_LIMIT, dusk))
     }
     wv += roomed(tone.whites, 1 - ramp(T.WHITE_ROOM, wq))
     if (wv > 0 && show({ ...p, whites: wv }).hot() > hotAllow) wv = bisect((x) => (show({ ...p, whites: x }).hot() > hotAllow ? 1 : -1), 0, wv)
@@ -206,9 +214,9 @@ function solveLight(st: Stats, spec: ConceptSpec, sim: Sim, gains: readonly numb
     const bq = show({ ...p, blacks: 0 }).pct(T.BLACK_Q)
     let bv = 0
     if (bq > T.BLACK_TARGET + T.ENDPOINT_TOL) {
-      const soft = (1 - T.SOFT_BLACK_KEEP * Math.max(sc.highKey, sc.haze * T.HAZE_BLACK_KEEP)) * (1 - T.NIGHT_BLACK_KEEP * sc.night)
+      const soft = (1 - T.SOFT_BLACK_KEEP * Math.max(sc.highKey, sc.haze * T.HAZE_BLACK_KEEP)) * (1 - T.NIGHT_BLACK_KEEP * sc.night) * (1 - T.DUSK_BLACK_KEEP * dusk)
       const goal = bq - (bq - T.BLACK_TARGET) * T.ENDPOINT_PULL * tone.endpoint * soft
-      bv = bisect((x) => show({ ...p, blacks: x }).pct(T.BLACK_Q) - goal, -T.BLACKS_LIMIT, 0)
+      bv = bisect((x) => show({ ...p, blacks: x }).pct(T.BLACK_Q) - goal, -lerp(T.BLACKS_LIMIT, T.DUSK_ENDPOINT_LIMIT, dusk), 0)
     }
     const crushed = show({ ...p, blacks: bv }).below(T.CRUSH_LEVEL)
     bv += roomedNeg(tone.blacks, 1 - ramp(T.CRUSH_ROOM, crushed))
@@ -301,6 +309,8 @@ const fit = (path: string, v: number): number => {
 function scaleSection<K extends 'wb' | 'light' | 'presence' | 'detail' | 'effects'>(key: K, val: TonePart[K], def: TonePart[K], k: number): TonePart[K] {
   const out = {} as Record<string, number>
   for (const [name, d] of Object.entries(def as unknown as Record<string, number>)) {
+    // 숫자 아닌 값(색 알갱이)은 사용자 몫 — 내지 않는다
+    if (typeof d !== 'number') continue
     const v = (val as unknown as Record<string, number>)[name]
     out[name] = fit(`${key}.${name}`, d + (v - d) * k)
   }

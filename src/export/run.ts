@@ -115,6 +115,8 @@ async function exportShown(id: string, job: ExportJob, onStage: (stage: ExportSt
     const res = await renderOne(renderer, editor().exportParams(id), { width: doc.width, height: doc.height, linearSource: doc.linearSource }, settings, {
       signal,
       onProgress: (r) => onStage('render', r),
+      // 창의 미리보기가 그려 둔 원본 크기 결과를 그대로 쓴다
+      cacheKey: `${id}:${editor().imageRev}`,
     })
     canvas = res.canvas
     plan = res.plan
@@ -131,7 +133,7 @@ async function exportShown(id: string, job: ExportJob, onStage: (stage: ExportSt
   }
   let exif = false
   if (settings.format === 'jpeg' && settings.keepExif) {
-    const body = exifFor({ exif: runtime.decoded.get(id)?.exif, meta: doc.meta }, { width: plan.width, height: plan.height })
+    const body = exifFor({ exif: runtime.decoded.get(id)?.exif, meta: doc.meta }, { width: plan.width, height: plan.height }, { stripGps: settings.stripGps })
     if (body) {
       blob = await attachExif(blob, body)
       exif = true

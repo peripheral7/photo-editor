@@ -10,7 +10,7 @@ const W = 6016
 const H = 4016
 const FULL: CropRect = { x: 0, y: 0, w: 1, h: 1 }
 const ratioOf = (c: CropRect): number => (c.w * W) / (c.h * H)
-const geo = (over: Partial<Geometry> = {}): Geometry => ({ rotate90: 0, flipH: false, flipV: false, straighten: 0, crop: FULL, aspect: null, ...over })
+const geo = (over: Partial<Geometry> = {}): Geometry => ({ rotate90: 0, flipH: false, flipV: false, straighten: 0, vertical: 0, horizontal: 0, crop: FULL, aspect: null, ...over })
 
 // 정해진 난수(시험이 매번 같게)
 function rng(seed: number): () => number {

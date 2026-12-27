@@ -1,7 +1,7 @@
 // LibRaw(wasm) 로 RAW 풀기 — 워커 안에서만 부른다(푸는 동안 그 스레드는 멈춘다)
 import wasmUrl from 'libraw-wasm/dist/libraw.wasm?url'
 import type { ImageMeta } from '../core/types'
-import { developCamera } from './develop'
+import { developCamera, OUT_BLACK, pedestalFor, pedestalOut, suppressHotPixels } from './develop'
 import { asShotKelvin, estimateBaseExposure, lumaSamplesU16, type BaseExposure, type Percentiles } from './exposure'
 import { unixToLocalIso } from './meta'
 import { DecodeError } from './protocol'
@@ -12,6 +12,7 @@ interface RawColorData {
   cam_mul?: number[]
   pre_mul?: number[]
   rgb_cam?: number[][]
+  black?: number
   maximum?: number
   dng_levels?: { baseline_exposure?: number }
 }
@@ -66,8 +67,10 @@ interface LibRawModule {
  * - highlight 1 = 자르지 않기. 배율이 가장 큰 채널의 포화가 65535 → 다른 채널은 그 아래에서 넘친다
  * - expShift 는 쓰지 않는다: 값만 줄고 넘친 곳은 그대로라 여유가 생기지 않는다
  * - adjustMaximumThr 는 기본값(0.75): 실제 포화가 명목값보다 낮은 카메라에서 넘친 곳을 놓치지 않는다
+ * - userBlack: 검정을 덜 빼고 푼다(검정 받침) — LibRaw 는 검정을 뺀 뒤 0 에서 잘라 어두운 곳 노이즈가 한쪽만 남는다
  */
-const settings = (half: boolean): Record<string, unknown> => ({
+const settings = (half: boolean, userBlack = -1): Record<string, unknown> => ({
+  ...(userBlack >= 0 ? { userBlack } : {}),
   useCameraWb: true,
   useAutoWb: false,
   outputColor: 0,
@@ -189,8 +192,11 @@ function metaFrom(m: RawMetadata): Partial<ImageMeta> {
 export const flipToOrientation = (flip: number): number => (flip === 3 ? 3 : flip === 5 ? 8 : flip === 6 ? 6 : 1)
 
 export interface RawPixels {
-  /** 선형 sRGB RGB 16비트 */
+  /** 선형 sRGB RGB 16비트. 0점은 black(선형값 = (v − black) / (65535 − black)) */
   data: Uint16Array
+  black: number
+  /** 센서 단계에서 남긴 검정 받침(센서 단위). 0 = 못 썼다 */
+  pedestal: number
   width: number
   height: number
   exposure: BaseExposure
@@ -255,6 +261,18 @@ export async function openRaw(bytes: Uint8Array, opts: RawOptions): Promise<RawS
       before = raw.metadata(true) ?? before
     }
     const dayMul = before.color_data?.pre_mul ?? []
+    // 검정 받침: 검정을 덜 빼서 어두운 곳 노이즈가 0 에서 잘리지 않게 풀고, 남긴 만큼은 develop 이 뺀다
+    const black0 = Number(before.color_data?.black) || 0
+    let ped = pedestalFor(black0, before.color_data?.maximum)
+    if (ped > 0) {
+      raw.open(bytes, settings(half, black0 - ped))
+      const again = raw.metadata(true)
+      // 다시 열었는데 크기가 달라졌으면 받침 없이
+      if (!again || again.width !== before.width || again.height !== before.height) {
+        ped = 0
+        raw.open(bytes, settings(half))
+      }
+    }
     const develop = (preview?: Percentiles): RawPixels => {
       try {
         const img = raw.imageData()
@@ -268,10 +286,13 @@ export async function openRaw(bytes: Uint8Array, opts: RawOptions): Promise<RawS
         // wasm 쪽 자료를 먼저 놓는다(다음 단계가 큰 배열을 쓴다)
         dispose()
 
-        const dev = developCamera({ data: img.data, colors: img.colors, preMul: color.pre_mul ?? [1, 1, 1], rgbCam: color.rgb_cam ?? [], width: img.width })
+        const preMul = color.pre_mul ?? [1, 1, 1]
+        const pedestal = pedestalOut(ped, preMul, color.maximum)
+        const dev = developCamera({ data: img.data, colors: img.colors, preMul, rgbCam: color.rgb_cam ?? [], pedestal, black: OUT_BLACK })
+        suppressHotPixels(dev.data, img.width, img.height, dev.black)
         const baseline = color.dng_levels?.baseline_exposure
         const exposure = estimateBaseExposure({
-          raw: lumaSamplesU16(dev.data, 3),
+          raw: lumaSamplesU16(dev.data, 3, dev.black),
           headroomEV: dev.headroomEV,
           preview,
           dngBaseline: typeof baseline === 'number' && baseline > -100 ? baseline : undefined,
@@ -288,7 +309,7 @@ export async function openRaw(bytes: Uint8Array, opts: RawOptions): Promise<RawS
         const meta = metaFrom(after)
         const kelvin = asShotKelvin({ camMul: color.cam_mul ?? [], dayMul, rgbCam: color.rgb_cam ?? [] })
         if (kelvin) meta.asShotKelvin = kelvin
-        return { data, width, height, exposure, headroomEV: dev.headroomEV, clipped: dev.clipped, meta, half, fullWidth, fullHeight }
+        return { data, black: dev.black, pedestal: pedestal ? ped : 0, width, height, exposure, headroomEV: dev.headroomEV, clipped: dev.clipped, meta, half, fullWidth, fullHeight }
       } catch (err) {
         dispose()
         throw failure(err)

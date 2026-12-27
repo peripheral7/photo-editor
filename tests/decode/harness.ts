@@ -67,7 +67,9 @@ function toRgba(img: DecodedImage): ImageData {
   }
   const gain = Math.pow(2, img.baseExposure)
   const lut = new Uint8Array(65536)
-  for (let i = 0; i < 65536; i++) lut[i] = p.linear ? Math.round(linearToSrgb(baseCurve((i / 65535) * gain, img.whiteLevel)) * 255) : i >> 8
+  // 선형 버퍼의 0점(black) 아래는 0
+  const b = blackOf(p)
+  for (let i = 0; i < 65536; i++) lut[i] = p.linear ? Math.round(linearToSrgb(baseCurve((Math.max(0, i - b) / (65535 - b)) * gain, img.whiteLevel)) * 255) : i >> 8
   for (let i = 0, o = 0; o < rgba.length; i += p.channels, o += 4) {
     rgba[o] = lut[p.data[i]]
     rgba[o + 1] = lut[p.data[i + 1]]
@@ -89,12 +91,16 @@ function show(label: string, img: DecodedImage): void {
   out.append(fig)
 }
 
-/** 화소값(0..1): u16 은 그대로, 그 밖은 8비트 */
+/** 선형 16비트 버퍼의 0점(없으면 0) */
+const blackOf = (p: DecodedImage['pixels']): number => (p.type === 'u16' && p.linear && p.black ? p.black : 0)
+
+/** 화소값(0..1): u16 은 0점을 뺀 값(음수일 수 있다), 그 밖은 8비트 */
 function pixelAt(img: DecodedImage, rgba: ImageData | null, x: number, y: number): number[] {
   const p = img.pixels
   if (p.type === 'u16') {
     const i = (y * img.width + x) * p.channels
-    return [p.data[i] / 65535, p.data[i + 1] / 65535, p.data[i + 2] / 65535]
+    const b = blackOf(p)
+    return [(p.data[i] - b) / (65535 - b), (p.data[i + 1] - b) / (65535 - b), (p.data[i + 2] - b) / (65535 - b)]
   }
   const d = rgba!.data
   const i = (y * img.width + x) * 4
@@ -113,7 +119,8 @@ function stats(img: DecodedImage, rgba: ImageData | null): { max: number[]; mean
         if (v > max[c]) max[c] = v
         sum[c] += v
       }
-    return { max: max.map((v) => v / 65535), mean: sum.map((v) => v / n / 65535) }
+    const b = blackOf(p)
+    return { max: max.map((v) => (v - b) / (65535 - b)), mean: sum.map((v) => (v / n - b) / (65535 - b)) }
   }
   const d = rgba!.data
   for (let i = 0; i < d.length; i += 4)

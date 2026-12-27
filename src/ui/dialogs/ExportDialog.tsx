@@ -1,4 +1,4 @@
-// 내보내기 창: 형식 · 품질 · 크기 네 방식 · 자주 쓰는 값 · 파일 이름 · EXIF · 여러 장. 계산 · 저장은 src/export
+// 내보내기 창: 형식 · 품질 · 크기 네 방식 · 자주 쓰는 값 · 파일 이름 · EXIF · 위치 정보 빼기 · 여러 장. 계산 · 저장은 src/export
 //
 // props: { open: boolean; onClose: () => void }   — App 이 editor().dialog === 'export' 일 때 연다(Ctrl+E · 위 띠 단추)
 // 그리기 editor().exportParams(id) → resolveParams → renderer.renderFull (src/export/render.ts)
@@ -23,6 +23,8 @@ import {
   estimateDraft,
   exifFor,
   exportName,
+  hasExifFields,
+  hasGps,
   isAbort,
   loadExportStore,
   makeFavorite,
@@ -31,6 +33,7 @@ import {
   pickDirectory,
   planSize,
   renderDraft,
+  dropRenderCache,
   restoreSeeds,
   runExport,
   sanitizeSettings,
@@ -191,7 +194,7 @@ function useDraft(doc: Doc | null, ready: boolean, settings: ExportSettings, pau
       const d = s.docs.find((x) => x.id === docId)
       const r = s.getRenderer()
       if (!d || !r || !r.hasImage() || s.shownId !== docId) return
-      renderDraft(r, s.exportParams(docId), { width: d.width, height: d.height, linearSource: d.linearSource }, live.current, ac.signal).then(
+      renderDraft(r, s.exportParams(docId), { width: d.width, height: d.height, linearSource: d.linearSource }, live.current, ac.signal, `${docId}:${s.imageRev}`).then(
         (next) => {
           if (!ac.signal.aborted) setDraft(next)
         },
@@ -208,6 +211,9 @@ function useDraft(doc: Doc | null, ready: boolean, settings: ExportSettings, pau
       ac.abort()
     }
   }, [usable, paused, docId, imageRev, params, disabled, sizeMode, percent, absKind, absPixels, mp, fixedW, fixedH, fit, padColor, upscale])
+
+  // 창을 닫으면 잡아 둔 원본 크기 결과를 놓는다
+  useEffect(() => dropRenderCache, [])
 
   useEffect(() => {
     if (!draft || paused) return
@@ -339,15 +345,20 @@ function ExportDialogOpen({ onClose }: { onClose: () => void }) {
   const out = useMemo(() => (doc && doc.width > 0 ? outputSize(editor().exportParams(doc.id).geometry, doc.width, doc.height) : null), [doc])
   const plan: SizePlan | null = useMemo(() => (out ? planSize(out, settings) : null), [out, settings])
   const info = FORMATS[settings.format]
-  const exifOn = settings.format === 'jpeg' && settings.keepExif
+  // 넣을 촬영 정보가 있는 사진이 하나라도 있는가
+  const exifAvail = targets.some((d) => !!runtime.decoded.get(d.id)?.exif || hasExifFields(d.meta))
+  const exifOn = settings.format === 'jpeg' && settings.keepExif && exifAvail
+  const stripGps = settings.stripGps
   const meta = doc?.meta ?? null
   const planW = plan?.width ?? 0
   const planH = plan?.height ?? 0
   const exifBytes = useMemo(() => {
     if (!exifOn || !docId || planW === 0) return 0
-    const body = exifFor({ exif: runtime.decoded.get(docId)?.exif, meta }, { width: planW, height: planH })
+    const body = exifFor({ exif: runtime.decoded.get(docId)?.exif, meta }, { width: planW, height: planH }, { stripGps })
     return body ? body.length + 4 : 0
-  }, [exifOn, docId, meta, planW, planH])
+  }, [exifOn, stripGps, docId, meta, planW, planH])
+  // 위치 정보가 그대로 나가는 경우만 알린다
+  const gpsLeaks = exifOn && !stripGps && !!docId && hasGps(runtime.decoded.get(docId)?.exif)
   const draft = useDraft(doc, ready, settings, busy || result !== null, exifBytes)
 
   const start = async (): Promise<void> => {
@@ -456,6 +467,15 @@ function ExportDialogOpen({ onClose }: { onClose: () => void }) {
       : plan?.note === 'capped'
         ? t('너무 커서 저장할 수 있는 가장 큰 크기로 줄였어요.', 'Too large — reduced to the largest size that can be saved.')
         : null
+  // 텍스처 한계로 줄여 연 사진
+  const shrunk = !!doc && !doc.previewOnly && !!doc.meta && doc.width > 0 && Math.max(doc.meta.width, doc.meta.height) > Math.max(doc.width, doc.height)
+  const openNote =
+    shrunk && doc?.meta
+      ? t(
+          `이 기기에서는 원본 ${fmtSize(doc.meta.width, doc.meta.height)} 를 ${fmtSize(doc.width, doc.height)} 로 줄여 열었어요. 「원본 크기」도 이 크기예요.`,
+          `On this device the ${fmtSize(doc.meta.width, doc.meta.height)} original was opened at ${fmtSize(doc.width, doc.height)}. “Original size” means this size.`,
+        )
+      : null
   const fileName = doc ? exportName(doc.name, settings.suffix, info.ext) : ''
   const stageText = (p: ExportProgress): string => {
     const stage = { open: t('여는 중', 'Opening'), render: t('그리는 중', 'Rendering'), encode: t('파일 만드는 중', 'Encoding'), save: t('저장하는 중', 'Saving') }[p.stage]
@@ -718,6 +738,11 @@ function ExportDialogOpen({ onClose }: { onClose: () => void }) {
               {sizeNote}
             </p>
           )}
+          {openNote && (
+            <p className="xf-note" data-kind="warn">
+              {openNote}
+            </p>
+          )}
 
           <h2 className="xp-title">{t('파일', 'File')}</h2>
           <div className="xf-row">
@@ -735,9 +760,21 @@ function ExportDialogOpen({ onClose }: { onClose: () => void }) {
               onChange={(e) => set({ suffix: cleanSuffix(e.currentTarget.value) })}
             />
           </div>
-          <Check checked={exifOn} disabled={settings.format !== 'jpeg'} onChange={(keepExif) => set({ keepExif })}>
-            {settings.format === 'jpeg' ? t('촬영 정보(EXIF) 넣기', 'Include shooting info (EXIF)') : t('촬영 정보(EXIF)는 JPEG 에만 넣을 수 있어요', 'Shooting info (EXIF) is only available for JPEG')}
+          <Check checked={exifOn} disabled={settings.format !== 'jpeg' || !exifAvail} onChange={(keepExif) => set({ keepExif })}>
+            {settings.format !== 'jpeg'
+              ? t('촬영 정보(EXIF)는 JPEG 에만 넣을 수 있어요', 'Shooting info (EXIF) is only available for JPEG')
+              : exifAvail
+                ? t('촬영 정보(EXIF) 넣기', 'Include shooting info (EXIF)')
+                : t('촬영 정보(EXIF)가 없는 사진이에요', 'This photo has no shooting info (EXIF)')}
           </Check>
+          <Check checked={stripGps} disabled={!exifOn} onChange={(v) => set({ stripGps: v })}>
+            {t('위치 정보 빼기', 'Remove location info')}
+          </Check>
+          {gpsLeaks && (
+            <p className="xf-note" data-kind="warn">
+              {t('찍은 곳의 위치가 파일에 들어가요.', 'The file will include where the photo was taken.')}
+            </p>
+          )}
 
           {targetItems.length > 1 && (
             <>

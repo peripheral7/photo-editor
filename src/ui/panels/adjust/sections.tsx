@@ -184,22 +184,74 @@ export function DetailSection() {
 
 // ───────── 효과 ─────────
 
-export function EffectsSection() {
-  const grainOff = useValue<number>('effects.grain') === 0
-  const vignetteOff = useValue<number>('effects.vignette') === 0
-  const hasDoc = useHasDoc()
+// 그레인은 작게 보면 평균되어 약해 보인다
+const GRAIN_FULL_ZOOM = 0.5
+
+function GrainZoomHint() {
+  const small = useEditor((s) => s.currentId !== null && s.shownId === s.currentId && s.viewTransform().scale < GRAIN_FULL_ZOOM)
+  if (!small) return null
   return (
-    <ParamSection id="adj-effects" title={t('효과', 'Effects')} paths={['effects']} defaultCollapsed>
+    <div className="adj-hint" role="note">
+      <p>{t('작게 보는 동안에는 약하게 보여요.', 'Looks weaker while zoomed out.')}</p>
+      <Button size="s" onClick={() => editor().zoomTo(1)}>
+        {t('100%로 보기', 'View at 100%')}
+      </Button>
+    </div>
+  )
+}
+
+type GrainKind = 'mono' | 'color'
+
+function GrainKindPick() {
+  const color = useValue<boolean>('effects.grainColor')
+  // 흑백 사진에는 색 알갱이가 없다
+  const mono = useEditor((s) => {
+    const p = currentDoc(s)?.params
+    return !!p && (p.mono.on || !!modules.getLook(p.look.id)?.patch.mono?.on)
+  })
+  const label = t('알갱이', 'Grain type')
+  const items: TabItem<GrainKind>[] = [
+    { id: 'mono', label: t('흑백', 'Mono') },
+    { id: 'color', label: t('색', 'Color'), disabled: mono },
+  ]
+  return (
+    <AdjRow label={label}>
+      <Tabs
+        variant="pill"
+        items={items}
+        value={color && !mono ? 'color' : 'mono'}
+        label={label}
+        onChange={(id) => editor().setValue('effects.grainColor', id === 'color', { commit: true, label: id === 'color' ? t('색 알갱이', 'Color grain') : t('흑백 알갱이', 'Mono grain') })}
+      />
+    </AdjRow>
+  )
+}
+
+export function EffectsSection() {
+  const grainOn = useValue<number>('effects.grain') > 0
+  const vignetteOn = useValue<number>('effects.vignette') !== 0
+  return (
+    <ParamSection id="adj-effects" title={t('효과', 'Effects')} paths={['effects']}>
       <AdjGroup title={t('그레인', 'Grain')}>
         <AdjSlider path="effects.grain" label={t('양', 'Amount')} history={t('그레인', 'Grain')} />
-        <AdjSlider path="effects.grainSize" label={t('크기', 'Size')} history={t('그레인 크기', 'Grain size')} disabled={!hasDoc || grainOff} />
-        <AdjSlider path="effects.grainRough" label={t('거칠기', 'Roughness')} history={t('그레인 거칠기', 'Grain roughness')} disabled={!hasDoc || grainOff} />
+        {grainOn && (
+          <>
+            <AdjSlider path="effects.grainSize" label={t('크기', 'Size')} history={t('그레인 크기', 'Grain size')} />
+            <AdjSlider path="effects.grainRough" label={t('거칠기', 'Roughness')} history={t('그레인 거칠기', 'Grain roughness')} />
+            <GrainKindPick />
+            <GrainZoomHint />
+          </>
+        )}
       </AdjGroup>
       <AdjGroup title={t('비네팅', 'Vignette')}>
         <AdjSlider path="effects.vignette" label={t('양', 'Amount')} history={t('비네팅', 'Vignette')} />
-        <AdjSlider path="effects.vignetteMid" label={t('중간점', 'Midpoint')} history={t('비네팅 중간점', 'Vignette midpoint')} disabled={!hasDoc || vignetteOff} />
-        <AdjSlider path="effects.vignetteRound" label={t('둥글기', 'Roundness')} history={t('비네팅 둥글기', 'Vignette roundness')} disabled={!hasDoc || vignetteOff} />
-        <AdjSlider path="effects.vignetteFeather" label={t('부드러움', 'Feather')} history={t('비네팅 부드러움', 'Vignette feather')} disabled={!hasDoc || vignetteOff} />
+        {vignetteOn && (
+          <>
+            <AdjSlider path="effects.vignetteMid" label={t('중간점', 'Midpoint')} history={t('비네팅 중간점', 'Vignette midpoint')} />
+            <AdjSlider path="effects.vignetteRound" label={t('둥글기', 'Roundness')} history={t('비네팅 둥글기', 'Vignette roundness')} />
+            <AdjSlider path="effects.vignetteFeather" label={t('부드러움', 'Feather')} history={t('비네팅 부드러움', 'Vignette feather')} />
+          </>
+        )}
       </AdjGroup>
       <AdjGroup title={t('페이드 · 번짐', 'Fade & bloom')}>
         <AdjSlider path="effects.fade" label={t('페이드', 'Fade')} />

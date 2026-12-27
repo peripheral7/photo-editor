@@ -1,5 +1,5 @@
 // 마무리 — 비네팅 · 번짐 더하기 · 필름 그레인 · 디더
-import { DITHER, GLOW_GAIN, GRAIN_AMOUNT, HALATION_GAIN, VIGNETTE_EV, VIGNETTE_UP } from '../tuning'
+import { DITHER, GLOW_GAIN, GRAIN_AMOUNT, GRAIN_COLOR_GAIN, GRAIN_COLOR_MIX, HALATION_GAIN, VIGNETTE_EV, VIGNETTE_UP } from '../tuning'
 import { f } from './common'
 
 export const VIGNETTE_GRAIN = /* glsl */ `
@@ -51,15 +51,29 @@ float grainOctave(vec2 px, float cell, vec2 seed) {
   float k = min(cell * 0.5, 1.0);
   return grainNoise(px / max(cell, 2.0) + seed) * k;
 }
+// 알갱이 한 겹. off = 겹마다 다른 자리(0 이면 흑백 알갱이)
+float grainField(vec2 px, float cell, float rough, vec2 off) {
+  float g = grainOctave(px, cell, off)
+    + mix(0.75, 0.45, rough) * grainOctave(px, cell * 0.43, off + vec2(31.7, 11.3))
+    + rough * 1.1 * grainOctave(px, cell * 2.3, off + vec2(97.3, 53.9));
+  // 거칠수록 알갱이가 뭉친다
+  return g * (1.0 + rough * 1.2 * grainOctave(px, cell * 3.7, off + vec2(7.1, 61.7)));
+}
+// 색 알갱이 몫 0..1(흑백 사진에서는 0)
+uniform float uGrainColor;
 // uGrain: 양 · 알갱이 칸(화소) · 거칠기
 vec3 grain(vec3 v, vec2 px) {
   float cell = uGrain.y;
   float rough = uGrain.z;
-  float g = grainOctave(px, cell, vec2(0.0))
-    + mix(0.75, 0.45, rough) * grainOctave(px, cell * 0.43, vec2(31.7, 11.3))
-    + rough * 1.1 * grainOctave(px, cell * 2.3, vec2(97.3, 53.9));
-  // 거칠수록 알갱이가 뭉친다
-  g *= 1.0 + rough * 1.2 * grainOctave(px, cell * 3.7, vec2(7.1, 61.7));
+  vec3 g = vec3(grainField(px, cell, rough, vec2(0.0)));
+  if (uGrainColor > 0.0) {
+    // 채널마다 다른 알갱이. 같이 움직이는 몫을 남겨 색 얼룩만 되지 않게
+    vec3 c = vec3(
+      grainField(px, cell, rough, vec2(173.3, 41.9)),
+      grainField(px, cell, rough, vec2(59.1, 211.7)),
+      grainField(px, cell, rough, vec2(127.9, 149.3)));
+    g = mix(g, mix(g, c, ${f(GRAIN_COLOR_MIX)}) * ${f(GRAIN_COLOR_GAIN)}, uGrainColor);
+  }
   // 중간톤에서 가장 강하게
   float y = luma(v);
   float w = 0.22 + 0.78 * pow(clamp(4.0 * y * (1.0 - y), 0.0, 1.0), 0.65);

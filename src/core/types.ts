@@ -64,8 +64,9 @@ export interface LocalMask {
 export const MAX_MASKS = 4
 
 /**
- * 자르기 틀. 「기울인 좌표계」(방향 잡은 그림을 그림 중심에서 -straighten 도 돌린 좌표계) 안의 축 정렬 사각형.
- * x · w 는 그림 너비 W, y · h 는 높이 H 로 나눈 값. straighten=0 이면 흔한 0..1 자르기 사각형과 같다.
+ * 자르기 틀. 「결과 평면」(방향 잡은 그림에 원근 → 기울임을 건 뒤의 평면) 안의 축 정렬 사각형.
+ * 원근이 0 이면 「기울인 좌표계」(그림을 그림 중심에서 -straighten 도 돌린 좌표계)와 같다.
+ * x · w 는 그림 너비 W, y · h 는 높이 H 로 나눈 값. 그림 한가운데는 늘 (0.5, 0.5). 기울임 · 원근이 0 이면 흔한 0..1 자르기 사각형과 같다.
  * 자르기 화면에서는 그림 밖(0..1 밖)까지 가도 된다 — 밖은 투명.
  */
 export interface CropRect {
@@ -80,6 +81,10 @@ export interface Geometry {
   flipH: boolean
   flipV: boolean
   straighten: number // 도, -45..45 (양수 = 그림이 시계 방향으로 돈다)
+  /** 수직 원근, 도. -30..30. 양수 = 위가 벌어진 건물(내려다본 사진)을 편다 · 음수 = 위가 좁아진 건물(올려다본 사진)을 편다 */
+  vertical: number
+  /** 수평 원근, 도. -30..30. 양수 = 오른쪽이 벌어진 그림을 편다(오른쪽이 좁아진다) */
+  horizontal: number
   crop: CropRect
   /** 비율 고정 "원본" | "1:1" | "4:5" | "3:2" | "16:9" … | null(자유) */
   aspect: string | null
@@ -130,6 +135,7 @@ export interface EditParams {
     grain: number // 0..100
     grainSize: number // 0..100, 기본 25
     grainRough: number // 0..100, 기본 50
+    grainColor: boolean // 색 알갱이. 기본 false(흑백 알갱이)
     vignette: number // -100(어둡게)..100(밝게)
     vignetteMid: number // 0..100, 기본 50
     vignetteRound: number // -100..100, 기본 0
@@ -222,8 +228,12 @@ export type PixelSource =
   | { type: 'bitmap'; bitmap: ImageBitmap }
   /** sRGB 감마 RGBA 8비트 */
   | { type: 'u8'; data: Uint8Array | Uint8ClampedArray }
-  /** 16비트 RGB(3) 또는 RGBA(4). linear=true 면 선형 sRGB 원색, false 면 sRGB 감마 */
-  | { type: 'u16'; data: Uint16Array; channels: 3 | 4; linear: boolean }
+  /**
+   * 16비트 RGB(3) 또는 RGBA(4). linear=true 면 선형 sRGB 원색, false 면 sRGB 감마.
+   * black = 0 에 해당하는 저장 값(선형일 때만, 없으면 0): 선형값 = (v − black) / (65535 − black).
+   * 어두운 곳 노이즈의 음수를 버리지 않고 담는 받침 — 평균한 뒤에만 0 에서 자른다
+   */
+  | { type: 'u16'; data: Uint16Array; channels: 3 | 4; linear: boolean; black?: number }
 
 export interface DecodedImage {
   kind: 'raw' | 'heif' | 'bitmap'

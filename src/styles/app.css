@@ -402,6 +402,17 @@
   font-size: var(--fs-s);
 }
 
+.empty-link {
+  border-radius: var(--r-1);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.empty-link:hover {
+  color: var(--fg-dim);
+}
+
 .drop-veil {
   position: fixed;
   inset: 0;

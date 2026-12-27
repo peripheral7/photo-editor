@@ -466,10 +466,13 @@ async function run() {
     const still = (await page.locator('.xp').count()) === 1
     await page.screenshot({ path: path.join(OUT, 'run-cancel.png') })
     check('취소: 파일이 나오지 않고 창은 그대로', leaked === 0 && still && /취소했어요/.test(said), `받은 파일 ${leaked} · 창 안 알림 "${said.replace(/\n/g, ' ')}"`)
-    // 내보내는 중에 창을 닫으면 멈추고 바깥 알림으로 알린다
+    // 내보내는 중에 창을 닫으면 멈추고 바깥 알림으로 알린다(바쁜 동안 Esc 는 듣지 않는다 — 닫기 단추로)
     await page.locator('.dialog-foot .btn[data-variant="primary"]').click()
     await page.waitForFunction(() => Number(document.querySelector('.xp-bar')?.value ?? 0) > 0.15, null, { timeout: 120000 })
     await page.keyboard.press('Escape')
+    await page.waitForTimeout(100)
+    check('내보내는 중 Esc: 창이 닫히지 않는다', (await page.locator('.xp').count()) === 1 && (await page.locator('.xp-run').count()) === 1)
+    await page.locator('.dialog-head button').click()
     await page.waitForSelector('.xp', { state: 'detached', timeout: 30000 })
     await page.waitForFunction(() => /내보내기를 멈췄어요/.test(document.querySelector('.toaster')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => null)
     await page.waitForTimeout(1500)

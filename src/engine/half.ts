@@ -44,9 +44,28 @@ export function floatsToHalf(src: Float32Array, out?: Uint16Array): Uint16Array 
 
 let lutLinear: Uint16Array | null = null
 let lutGamma: Uint16Array | null = null
+// 0점이 있는 선형 표(가장 최근 것 하나)
+let lutBlack: { black: number; lut: Uint16Array } | null = null
 
-/** 16비트 정수(0..65535) → 선형 half 표. linear=false 면 sRGB 감마를 푼다 */
-export function u16HalfLut(linear: boolean): Uint16Array {
+/** 원본 화소의 0점(선형 16비트에만 뜻이 있다) */
+export const blackOf = (px: { linear: boolean; black?: number }): number => {
+  const b = px.linear ? px.black : 0
+  return typeof b === 'number' && b > 0 && b < 65535 ? Math.round(b) : 0
+}
+
+/**
+ * 16비트 정수(0..65535) → 선형 half 표. linear=false 면 sRGB 감마를 푼다.
+ * black(선형일 때만) = 0 에 해당하는 저장 값 — 그 아래는 음수로 나온다(부호를 지킨 채 올린다)
+ */
+export function u16HalfLut(linear: boolean, black = 0): Uint16Array {
+  if (linear && black > 0) {
+    if (lutBlack && lutBlack.black === black) return lutBlack.lut
+    const lut = new Uint16Array(65536)
+    const k = 1 / (65535 - black)
+    for (let i = 0; i < 65536; i++) lut[i] = toHalf((i - black) * k)
+    lutBlack = { black, lut }
+    return lut
+  }
   if (linear && lutLinear) return lutLinear
   if (!linear && lutGamma) return lutGamma
   const lut = new Uint16Array(65536)

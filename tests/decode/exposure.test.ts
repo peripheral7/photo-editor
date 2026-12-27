@@ -62,6 +62,9 @@ describe('밝기 표본', () => {
     expect(percentile(p, 0)).toBeCloseTo(0, 4)
     expect(percentile(p, 1)).toBeCloseTo(1, 4)
     expect(percentile(p, 0.5)).toBeCloseTo(0.5, 2)
+    // 0점이 있는 버퍼: 0점 아래(음수)는 0, 65535 는 1
+    const b = lumaSamplesU16(Uint16Array.from([0, 0, 0, 4096, 4096, 4096, 65535, 65535, 65535, 34815, 34815, 34815]), 3, 4096)
+    expect(Array.from(b.sorted).map((v) => Math.round(v * 1000) / 1000)).toEqual([0, 0, 0.5, 1])
   })
 
   it('8비트 sRGB 는 선형으로 바꿔 잰다', () => {

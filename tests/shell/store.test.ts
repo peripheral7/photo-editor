@@ -52,7 +52,7 @@ describe('보기 수학', () => {
   })
 
   it('좌표 변환은 오가도 같은 점이다(돌리기 · 기울임 · 자르기)', () => {
-    const geometry: Geometry = { rotate90: 1, flipH: true, flipV: false, straighten: 7, crop: { x: 0.2, y: 0.15, w: 0.5, h: 0.6 }, aspect: null }
+    const geometry: Geometry = { rotate90: 1, flipH: true, flipV: false, straighten: 7, vertical: 0, horizontal: 0, crop: { x: 0.2, y: 0.15, w: 0.5, h: 0.6 }, aspect: null }
     const source = { width: 6000, height: 4000 }
     const outSize = { width: 2000, height: 3600 }
     const view = toTransform({ fit: false, scale: 0.7, cx: 0.4, cy: 0.6 }, box, outSize, 20)

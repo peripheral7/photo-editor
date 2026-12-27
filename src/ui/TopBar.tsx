@@ -3,6 +3,7 @@ import { editor, useDoc, useEditor, useImageReady } from '../state'
 import { pickFiles } from './files'
 import { setLang, t, useLang } from './i18n'
 import { Button, IconButton, Menu, type MenuItem } from './kit'
+import { AUTO_TOGGLE_KEY, autoConceptFor, conceptName, toggleAuto } from './panels/autoSession'
 import { MOD, resetWithUndo } from './shortcuts'
 
 export function TopBar() {
@@ -16,6 +17,9 @@ export function TopBar() {
   const split = useEditor((s) => s.flags.split !== null)
   const clipWarn = useEditor((s) => s.flags.clipWarn)
   const hasClip = useEditor((s) => s.clipboard !== null)
+  const autoOn = !!doc?.auto.concept
+  const canAuto = ready && !!doc?.stats
+  const autoLabel = autoOn ? `${t('자동조정 켜짐', 'Auto on')} · ${conceptName(autoConceptFor(doc))}` : t('자동조정 꺼짐', 'Auto off')
   const s = editor()
   const otherLang = lang === 'ko' ? 'en' : 'ko'
   const langLabel = lang === 'ko' ? 'English' : '한국어'
@@ -51,6 +55,7 @@ export function TopBar() {
         <IconButton icon="undo" label={t('실행 취소', 'Undo')} shortcut={`${MOD}+Z`} disabled={!canUndo} onClick={() => s.undo()} />
         <IconButton icon="redo" label={t('다시 실행', 'Redo')} shortcut={`${MOD}+Shift+Z`} disabled={!canRedo} onClick={() => s.redo()} />
         <span className="topbar-gap" />
+        <IconButton className="topbar-auto" icon="auto" label={autoLabel} shortcut={AUTO_TOGGLE_KEY} pressed={autoOn} disabled={!canAuto} onClick={() => toggleAuto()} />
         <IconButton icon="compare" label={t('보정 전 보기', 'Show before')} shortcut="\" pressed={before} disabled={!ready} onClick={() => s.toggleFlag('before')} />
         <IconButton className="wide-only" icon="split" label={t('전후 나눠 보기', 'Split before / after')} shortcut="Y" pressed={split} disabled={!ready} onClick={() => s.toggleFlag('split')} />
         <IconButton className="wide-only" icon="clip" label={t('넘침 경고', 'Clipping warning')} shortcut="J" pressed={clipWarn} disabled={!ready} onClick={() => s.toggleFlag('clipWarn')} />

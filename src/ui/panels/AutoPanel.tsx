@@ -7,6 +7,8 @@ import { editor, modules, useChanged, useDoc, useEditor, useImageReady, useStats
 import '../../styles/auto.css'
 import { t, tx } from '../i18n'
 import { Button, Slider } from '../kit'
+import { AUTO_TOGGLE_KEY, applyAuto, autoConceptFor, conceptName, toggleAuto } from './autoSession'
+import { GrainRow } from './GrainRow'
 import { Preview, previewParams, shownDoc, usePreviews, type PreviewSource } from './previews'
 
 const STRENGTH_MAX = 150
@@ -67,7 +69,7 @@ export function AutoPanel() {
   }, [docId, concepts])
 
   const pick = (c: AutoConcept): void => {
-    editor().applyAuto(auto?.concept === c.id ? null : c.id, auto?.strength, { label: tx(c.name) })
+    applyAuto(auto?.concept === c.id ? null : c.id, auto?.strength, tx(c.name))
   }
   const tone = (kind: 'light' | 'wb'): void => {
     if (!stats) return
@@ -82,6 +84,11 @@ export function AutoPanel() {
   return (
     <div className="auto">
       <div className="auto-head">
+        <label className="check auto-toggle" data-tip={`${t('자동조정 켜기 · 끄기', 'Turn auto on or off')} (${AUTO_TOGGLE_KEY})`}>
+          <input type="checkbox" checked={!!auto?.concept} disabled={!usable} onChange={(e) => toggleAuto(e.currentTarget.checked)} />
+          <span>{t('자동조정', 'Auto')}</span>
+          <span className="auto-toggle-name">{conceptName(autoConceptFor(doc))}</span>
+        </label>
         <Slider
           label={t('세기', 'Amount')}
           value={auto?.strength ?? STRENGTH_DEF}
@@ -90,7 +97,7 @@ export function AutoPanel() {
           def={STRENGTH_DEF}
           origin={0}
           disabled={!usable || !auto?.concept}
-          onChange={(v) => editor().applyAuto(auto?.concept ?? null, v, { commit: false })}
+          onChange={(v) => applyAuto(auto?.concept ?? null, v, null)}
           onCommit={() => editor().commit(t('자동 세기', 'Auto amount'))}
         />
         <div className="auto-parts">
@@ -120,6 +127,7 @@ export function AutoPanel() {
           </button>
         ))}
       </div>
+      <GrainRow />
     </div>
   )
 }

@@ -42,6 +42,8 @@ uniform mat3 uOutToOri;
 uniform vec2 uOriSize;      // 방향 잡은 그림 크기(원본 화소)
 uniform float uPxPerSrc;    // 원본 1화소 = 그리는 화소 몇 개
 uniform float uLod;
+uniform float uPersp;       // 원근 있음(사영 행렬)
+uniform float uLodRaw;      // 0 에서 자르기 전의 uLod
 uniform vec2 uSrcTexel;     // 원본 1화소의 uv
 uniform float uPremul;
 uniform int uOutMode;       // 0 결과, 1 번짐용 밝은 곳
@@ -88,6 +90,8 @@ uniform float uUseGuideA;
 uniform vec3 uSharpen;      // 양 · 반경 · 가장자리만
 uniform vec2 uNoise;        // 밝기 · 색
 uniform float uClipWarn;
+
+float gLod;                // 이 화소의 밉 단계(원근이 없으면 uLod)
 `
 
 const MAIN = /* glsl */ `
@@ -102,10 +106,36 @@ void main() {
     fragColor = vec4(0.0);
     return;
   }
-  vec2 ori = (uOutToOri * vec3(ouv, 1.0)).xy;
-  vec2 suv = (uOutToSrc * vec3(ouv, 1.0)).xy;
+  vec2 ori;
+  vec2 suv;
+  // 방향 잡은 그림 1화소 = 그리는 화소 몇 개(가로 · 세로 가장자리 쪽으로)
+  vec2 pxPerOri = vec2(uPxPerSrc);
+  gLod = uLod;
+  if (uPersp > 0.5) {
+    // 원근: 사영 행렬 → z 나눗셈. 눈 뒤로 넘어간 곳은 그림 밖
+    vec3 ho = uOutToOri * vec3(ouv, 1.0);
+    vec3 hs = uOutToSrc * vec3(ouv, 1.0);
+    if (ho.z < 1e-4 || hs.z < 1e-4) {
+      fragColor = vec4(0.0);
+      return;
+    }
+    ori = ho.xy / ho.z;
+    suv = hs.xy / hs.z;
+    // 그리는 화소 하나가 그림 화소 몇 개를 덮는가(화소마다 다르다) → 밉 단계 · 가장자리 폭
+    vec2 ju = (uOutToOri[0].xy - ori * uOutToOri[0].z) / ho.z * uOriSize / uOutSizePx.x;
+    vec2 jv = (uOutToOri[1].xy - ori * uOutToOri[1].z) / ho.z * uOriSize / uOutSizePx.y;
+    float tr = dot(ju, ju) + dot(jv, jv);
+    float det = ju.x * jv.y - ju.y * jv.x;
+    // 더 줄어드는 쪽에 맞춘다(지글거림 없이)
+    float smax = sqrt(0.5 * (tr + sqrt(max(tr * tr - 4.0 * det * det, 0.0))));
+    gLod = max(0.0, uLodRaw + log2(max(smax * uPxPerSrc, 1e-6)));
+    pxPerOri = 1.0 / max(vec2(length(vec2(ju.x, jv.x)), length(vec2(ju.y, jv.y))), vec2(1e-6));
+  } else {
+    ori = (uOutToOri * vec3(ouv, 1.0)).xy;
+    suv = (uOutToSrc * vec3(ouv, 1.0)).xy;
+  }
   // 원본 밖(자르기 화면)은 투명. 가장자리는 바깥 한 화소에 걸쳐 부드럽게(안쪽 화소는 늘 불투명)
-  vec2 edge = min(ori, 1.0 - ori) * uOriSize * uPxPerSrc;
+  vec2 edge = min(ori, 1.0 - ori) * uOriSize * pxPerOri;
   float cover = clamp(min(edge.x, edge.y) + 1.0, 0.0, 1.0);
   if (cover <= 0.0) {
     fragColor = vec4(0.0);
@@ -113,7 +143,7 @@ void main() {
   }
 
   // 1. 원본 읽기
-  vec3 raw = max(textureLod(uSrc, suv, uLod).rgb, 0.0) * uSrcScale;
+  vec3 raw = max(textureLod(uSrc, suv, gLod).rgb, 0.0) * uSrcScale;
   float yRaw = luma(raw);
   vec3 gA = raw;
   if (uUseGuideA > 0.5) gA = max(textureLod(uGuideA, suv, 0.0).rgb, 0.0) * uGuideAScale;

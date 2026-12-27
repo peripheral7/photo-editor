@@ -4,6 +4,8 @@ import { defaultParams } from '../../src/core/defaults'
 import { maxCrop, orientedToSource, outputSize, outputToOriented, rotatedBounds } from '../../src/core/geometry'
 import type { Geometry, LocalMask } from '../../src/core/types'
 import type { EngineApi } from './page'
+import { makePerspectiveSuite } from './perspective'
+import { makeSignedSuite } from './signed'
 
 const SCENE = '/tests/assets/scene.jpg'
 const HAZE = '/tests/engine/assets/haze.jpg'
@@ -804,5 +806,5 @@ export function makeSuite(E: EngineApi) {
     return out
   }
 
-  return { identity, directions, tiles, geometry, linear16, misc, deferred, interactive, noFloat, perf, shots }
+  return { identity, directions, tiles, geometry, linear16, misc, deferred, interactive, noFloat, perf, shots, ...makePerspectiveSuite(E), ...makeSignedSuite(E) }
 }

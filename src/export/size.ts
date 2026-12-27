@@ -162,12 +162,17 @@ export function engineSize(out: Size, maxEdge: number): Size {
 }
 
 /**
- * 얼마나 크게 그릴지. 큰 축소는 엔진이 바로 그 크기로 그리고(빠르다),
+ * 얼마나 크게 그릴지. full = 파일로 내보낼 때(줄이는 크기도 원본 크기로 그린다).
+ * 빠른 길(미리보기): 큰 축소는 엔진이 바로 그 크기로 그리고,
  * 세부가 빠지는 배율(DETAIL_MIN_SCALE 미만)은 2배씩 큰 크기로 그린 뒤 2D 에서 줄인다.
  */
-export function planRender(out: Size, plan: SizePlan): RenderPlan {
+export function planRender(out: Size, plan: SizePlan, full = false): RenderPlan {
   const long = Math.max(out.width, out.height)
   const k = Math.max(plan.drawW / (plan.crop.w * out.width), plan.drawH / (plan.crop.h * out.height))
+  if (full && k < 1) {
+    // 원본 크기로 그리고 밖에서 줄인다(또렷함 · 그레인이 100% 화면과 같다)
+    return { maxEdge: long, width: out.width, height: out.height, sx: plan.crop.x * out.width, sy: plan.crop.y * out.height, sw: plan.crop.w * out.width, sh: plan.crop.h * out.height, resample: true }
+  }
   let kr = 1
   if (k < 1) {
     kr = k

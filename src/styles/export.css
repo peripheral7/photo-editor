@@ -21,29 +21,6 @@
   min-width: 0;
 }
 
-.xf-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-height: var(--ctl-h);
-  color: var(--fg);
-  font-size: var(--fs-m);
-  cursor: pointer;
-}
-
-.xf-check input {
-  flex: none;
-  width: var(--icon);
-  height: var(--icon);
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-.xf-check:has(input:disabled) {
-  color: var(--fg-faint);
-  cursor: default;
-}
-
 .xf-num {
   display: inline-flex;
   align-items: center;

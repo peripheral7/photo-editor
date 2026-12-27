@@ -41,6 +41,8 @@ export function Slider({ label, value, min, max, step = 1, def, origin, onChange
   const show = format ?? ((v: number) => fmtNum(v, digits))
   const [text, setText] = useState<string | null>(null)
   const rangeRef = useRef<HTMLInputElement>(null)
+  // 고치는 중인 글(없으면 null)
+  const typed = useRef<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pending = useRef<number | null>(null)
   const live = useRef({ onCommit, value })
@@ -113,22 +115,30 @@ export function Slider({ label, value, min, max, step = 1, def, origin, onChange
   }
 
   const acceptText = (): void => {
-    if (text === null) return
-    const n = Number(text.replace(',', '.').replace(/[^\d.+-]/g, ''))
+    const raw = typed.current
+    typed.current = null
+    if (raw === null) return
+    const n = Number(raw.replace(',', '.').replace(/[^\d.+-]/g, ''))
     setText(null)
-    if (text.trim() !== '' && Number.isFinite(n)) set(n, true)
+    if (raw.trim() !== '' && Number.isFinite(n)) set(n, true)
+  }
+
+  const typeText = (v: string | null): void => {
+    typed.current = v
+    setText(v)
   }
 
   const onTextKey = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Enter') {
       acceptText()
-      e.currentTarget.select()
+      // 글 칸을 떠난다 — 실행 취소 · 단축키가 바로 듣게
+      rangeRef.current?.focus()
     } else if (e.key === 'Escape') {
-      setText(null)
-      e.currentTarget.blur()
+      typeText(null)
+      rangeRef.current?.focus()
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault()
-      setText(null)
+      typeText(null)
       const next = snap(value + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1))
       if (next !== value) onChange(next)
       commitSoon(next, KEY_COMMIT_DELAY)
@@ -172,7 +182,7 @@ export function Slider({ label, value, min, max, step = 1, def, origin, onChange
         aria-label={t(`${label} 값`, `${label} value`)}
         value={text ?? show(value)}
         onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => setText(e.currentTarget.value)}
+        onChange={(e) => typeText(e.currentTarget.value)}
         onBlur={acceptText}
         onKeyDown={onTextKey}
       />
