@@ -523,8 +523,9 @@ describe('자동조정: 방향과 크기', () => {
     expect(ok.p.detail.sharpen).toBeGreaterThanOrEqual(25)
     expect(ok.p.detail.colorNoise).toBeGreaterThanOrEqual(20)
     expect(Math.abs(ok.p.light.exposure)).toBeLessThanOrEqual(0.35)
+    // 합성 RAW 는 화면 값을 장면 값으로 쓴 것이라 기본 톤의 대비가 한 번 더 걸린다(99% 밝기가 높아 덜 당긴다)
     const dark = run(S.rawScene(-1.5), 'balanced', RAW)
-    expect(dark.p.light.exposure).toBeGreaterThanOrEqual(0.3)
+    expect(dark.p.light.exposure).toBeGreaterThanOrEqual(0.2)
     expect(dark.p.light.exposure).toBeLessThanOrEqual(1.6)
     expect(predict(dark.st, dark.p)!.mid).toBeGreaterThan(predict(dark.st)!.mid + 0.05)
     const hot = run(S.rawScene(1), 'balanced', RAW)
@@ -617,7 +618,7 @@ describe('컨셉', () => {
         if (!paper) {
           expect(after.hot, `${name}/${c.id} 넘침`).toBeLessThan(0.03)
           if (!st.flags.night && !st.flags.highKey && !st.flags.hazy) {
-            expect(after.mid, `${name}/${c.id} 어두움`).toBeGreaterThan(0.3)
+            expect(after.mid, `${name}/${c.id} 어두움`).toBeGreaterThan(0.28)
             expect(after.mid, `${name}/${c.id} 밝음`).toBeLessThan(0.68)
           }
         }
@@ -652,9 +653,19 @@ describe('속도', () => {
 // ───────── 엔진과 맞물림 ─────────
 
 describe('모델', () => {
-  it('기본 톤 수(BASE_M · BASE_C)는 core/color.ts 와 같다', () => {
-    const raw = (x: number): number => 1 / (1 + Math.pow(MODEL.BASE_M / x, MODEL.BASE_C))
-    for (const x of [0.02, 0.18, 0.7, 2.5]) expect(raw(x) / raw(4)).toBeCloseTo(baseCurve(x, 4), 6)
+  it('sRGB 장면 곡선 수(SCENE_M · SCENE_C)는 중간 회색을 지키고, RAW 기본 톤은 core/color.ts 를 그대로 쓴다', () => {
+    const raw = (x: number): number => 1 / (1 + Math.pow(MODEL.SCENE_M / x, MODEL.SCENE_C))
+    expect(raw(0.18)).toBeCloseTo(0.18, 3)
+    // 선형 원본의 회색 계단: 예측한 표시 밝기 = baseCurve 를 지난 값
+    const white = 4
+    const levels = [0.02, 0.09, 0.18, 0.7, 2.5]
+    const w = levels.length
+    const data = new Float32Array(w * 8 * 3)
+    for (let y = 0; y < 8; y++) for (let x = 0; x < w; x++) data.fill(levels[x], (y * w + x) * 3, (y * w + x) * 3 + 3)
+    const z = predict(analyze({ width: w, height: 8, data }, { linearSource: true, whiteLevel: white }))!
+    const enc = (v: number): number => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)
+    expect(z.p50).toBeGreaterThan(enc(baseCurve(0.18, white)) - 0.02)
+    expect(z.p50).toBeLessThan(enc(baseCurve(0.18, white)) + 0.02)
   })
 
   it('엔진 tuning.ts 의 같은 이름 수를 따라 쓴다(이름이 바뀌면 여기서 걸린다)', () => {

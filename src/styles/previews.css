@@ -1,0 +1,12 @@
+/* 작은 미리보기 — 칸을 가득 채우고 넘치는 쪽은 자른다 */
+.preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+.preview[data-drawn] {
+  opacity: 1;
+}

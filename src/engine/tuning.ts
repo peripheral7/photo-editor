@@ -28,6 +28,31 @@ export const AIR_MIN = 0.12
 /** 로그 밝기 바닥 */
 export const LOG_EPS = 1 / 4096
 
+// ───────── 원본 올리기 ─────────
+/** 긴 변이 이보다 큰 16비트 원본은 줄인 대신 판을 먼저 올리고 온 크기는 뒤에서 나눠 올린다 */
+export const PROXY_EDGE = 2048
+/** 뒤에서 올릴 때 한 번에 쓰는 시간(ms) — 화면이 끊기지 않게 */
+export const UPLOAD_SLICE_MS = 6
+/** GPU 가 앞 토막을 끝냈는지 다시 물어보는 틈(ms) */
+export const UPLOAD_POLL_MS = 4
+/**
+ * GPU 가 오래 붙잡히는 일(큰 텍스처 첫 채우기 · 밉 만들기)은 화면 스레드가 결과를 읽어 간 지 이만큼(ms) 지난 뒤에 맡긴다.
+ * 읽기(히스토그램 · 작은 그림)는 GPU 가 하던 일을 다 끝낼 때까지 화면 스레드를 세우므로, 열자마자 몰리는 읽기와 겹치지 않게 한다
+ */
+export const UPLOAD_QUIET_MS = 350
+/** 읽기가 끊이지 않아도 setImage 뒤 이만큼(ms) 지나면 더 미루지 않는다 */
+export const UPLOAD_MAX_WAIT_MS = 3000
+
+// ───────── 끄는 동안 가볍게 ─────────
+/** 제 해상도 한 프레임이 이보다 오래 걸리면(ms) 끄는 동안 반으로 줄여 그린다 */
+export const INTERACTIVE_SLOW_MS = 40
+/** 이보다 오래 걸리면 1/3 로 */
+export const INTERACTIVE_VERY_SLOW_MS = 130
+/** 끄는 중에도 이만큼(ms) 새 프레임이 없으면 제 해상도로 다시 그린다 */
+export const INTERACTIVE_SETTLE_MS = 180
+/** 프레임 시간은 최근 이만큼의 가운데 값으로(셰이더를 처음 만드는 프레임 같은 튀는 값을 거른다) */
+export const FRAME_TIME_SAMPLES = 5
+
 // ───────── 원본 읽기 ─────────
 /** 축소 화면 밉 단계 치우침(음수 = 또렷하게) */
 export const LOD_BIAS = -0.35
@@ -37,6 +62,9 @@ export const DETAIL_MIN_SCALE = 0.3
 // ───────── 기본 톤 ─────────
 // core/color.ts baseRaw 의 수 그대로
 export { BASE_C, BASE_M } from '../core/color'
+/** sRGB 원본의 화면 값 ↔ 장면 값(하이라이트 · 섀도용) 곡선 — 기본 톤과 같은 꼴, 수는 따로 */
+export const SCENE_C = 1.3
+export const SCENE_M = 0.578
 /** 톤 기준 밝기: luma 와 가장 큰 채널을 섞는 비율 */
 export const NORM_MAX_MIX = 0.5
 /** 'none' 눌러 담기 무릎(선형) */
@@ -44,7 +72,7 @@ export const CLIP_KNEE = 0.6
 /** sRGB 원본을 장면 값으로 볼 때 가정하는 흰색 */
 export const NONE_WHITE = 4
 /** RAW 표준 톤: 흰색 근처 무채색 섞기 */
-export const WHITE_DESAT_START = 0.82
+export const WHITE_DESAT_START = 0.88
 export const WHITE_DESAT = 0.85
 
 // ───────── 하이라이트 · 섀도(장면 스톱) ─────────
@@ -149,7 +177,26 @@ export const DITHER = 0.98
 // ───────── 세부 ─────────
 export const SHARPEN_GAIN = 1.6
 export const SHARPEN_MASK = 0.05
+/** 밝기 노이즈로 보는 밝기 차이(제곱근 영역, 세기 100 일 때) */
 export const NOISE_SIGMA = 0.085
+/** 1단계 이웃 거리(대각선 방향 화소): 이 값에서 세기 100 일 때 NOISE_SPREAD 만큼 더 */
+export const NOISE_NEAR = 1
+export const NOISE_SPREAD = 0.25
+/** 어두운 곳에서 문턱을 넓히는 몫 · 그 밝기(제곱근 영역) */
+export const NOISE_DARK = 0.8
+export const NOISE_DARK_AT = [0.12, 0.45] as const
+/** 2단계: 읽는 밉 단계(화면 밉에 더한다 — 2 = 4×4 화소 평균) · 고리 반경(화소) · 문턱(1단계 대비) */
+export const NOISE_LOD2 = 2
+export const NOISE_RADIUS2 = 3.2
+export const NOISE_SIGMA2 = 0.9
+/** 2단계: 가운데의 거친 값과 견주는 문턱(1단계 대비) — 좁을수록 대비 낮은 경계를 지킨다 */
+export const NOISE_SIGMA2_COARSE = 0.4
+/** 2단계에서 1단계 결과가 갖는 몫(먼 이웃 여덟 칸이 각 1) */
+export const NOISE_NEAR_WEIGHT = 2
+/** 닮은 이웃의 몫 합(최대 12)이 이 사이보다 작으면 외톨이 점으로 본다 */
+export const NOISE_LONE = [0.3, 1.2] as const
+/** 색 노이즈가 먼 이웃을 쓰는 몫 */
+export const COLOR_NOISE_FAR = 0.6
 export const COLOR_NOISE_SIGMA = 0.16
 /** 색 노이즈로 보는 색 차이(제곱근 영역) */
 export const COLOR_EDGE_SIGMA = 0.05

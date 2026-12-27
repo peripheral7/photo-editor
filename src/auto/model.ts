@@ -14,8 +14,8 @@ import { baseCurve, clamp, linearToSrgb, LUMA_B, LUMA_G, LUMA_R } from '../core/
 import { ANALYZE, TONE } from './constants'
 
 export const MODEL = {
-  BASE_M: 0.578,
-  BASE_C: 1.3,
+  SCENE_M: 0.578,
+  SCENE_C: 1.3,
   NORM_MAX_MIX: 0.5,
   CLIP_KNEE: 0.6,
   NONE_WHITE: 4,
@@ -89,10 +89,11 @@ export const enc = (x: number): number => {
   return ENC[i] + (ENC[i + 1] - ENC[i]) * (f - i)
 }
 
-const baseRaw = (x: number): number => (x <= 0 ? 0 : 1 / (1 + Math.pow(MODEL.BASE_M / x, MODEL.BASE_C)))
-const baseRawInv = (y: number): number => {
+// sRGB 원본의 화면 값 ↔ 장면 값(엔진 sceneRaw · sceneRawInv)
+const sceneRaw = (x: number): number => (x <= 0 ? 0 : 1 / (1 + Math.pow(MODEL.SCENE_M / x, MODEL.SCENE_C)))
+const sceneRawInv = (y: number): number => {
   const v = y < 0 ? 0 : y > 0.99995 ? 0.99995 : y
-  return v <= 0 ? 0 : MODEL.BASE_M * Math.pow(v / (1 - v), 1 / MODEL.BASE_C)
+  return v <= 0 ? 0 : MODEL.SCENE_M * Math.pow(v / (1 - v), 1 / MODEL.SCENE_C)
 }
 
 /** 무릎 아래는 그대로, [무릎, peak] 를 [무릎, 1] 로 */
@@ -210,12 +211,15 @@ export class Sim {
     this.sl = new Float32Array(n)
     this.st = new Float32Array(n)
     for (let i = 0; i < n; i++) this.ratio[i] = Math.pow(2, -src.samples[i * SAMPLE_STRIDE + 3])
-    // standard: baseCurve(x, white), none 의 하이라이트 · 섀도 되돌리기: baseCurve(x, NONE_WHITE)
+    // standard: baseCurve(x, white), none 의 하이라이트 · 섀도 되돌리기: sceneRaw(x) / sceneRaw(NONE_WHITE)
     const top = src.linear ? Math.max(src.white, 1) : MODEL.NONE_WHITE
-    this.noneScale = baseRaw(MODEL.NONE_WHITE)
+    this.noneScale = sceneRaw(MODEL.NONE_WHITE)
     this.toneHi = Math.log2(top) + 1
     this.tone = new Float32Array(TONE_N + 1)
-    for (let i = 0; i <= TONE_N; i++) this.tone[i] = baseCurve(Math.pow(2, TONE_LO + ((this.toneHi - TONE_LO) * i) / TONE_N), top)
+    for (let i = 0; i <= TONE_N; i++) {
+      const x = Math.pow(2, TONE_LO + ((this.toneHi - TONE_LO) * i) / TONE_N)
+      this.tone[i] = src.linear ? baseCurve(x, top) : Math.min(1, sceneRaw(x) / this.noneScale)
+    }
     this.setGains([1, 1, 1])
   }
 
@@ -315,11 +319,11 @@ export class Sim {
       if (!linear) {
         const n = y + (m - y) * mixN
         if (n > 1e-7) {
-          const f = baseRawInv(Math.min(n, 1) * this.noneScale) / n
+          const f = sceneRawInv(Math.min(n, 1) * this.noneScale) / n
           y *= f
           m *= f
         }
-        scene = baseRawInv(clamp(scene, 0, 1) * this.noneScale)
+        scene = sceneRawInv(clamp(scene, 0, 1) * this.noneScale)
       }
       scene = Math.max(scene, M.LOG_EPS)
       this.sy[i] = y

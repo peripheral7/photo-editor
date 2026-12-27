@@ -1,0 +1,120 @@
+/* 내 프리셋 창. 입력 줄은 export.css 의 xf-* 를 같이 쓴다 */
+
+.pz {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.pz-title {
+  margin: var(--sp-3) 0 0;
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
+}
+
+.pz-title:first-child {
+  margin-top: 0;
+}
+
+.pz-new {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.pz-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-4);
+}
+
+.pz-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pz-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border-radius: var(--r-2);
+}
+
+.pz-item:hover,
+.pz-item:focus-within {
+  background: var(--bg-control);
+}
+
+.pz-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  border-radius: var(--r-2);
+  color: var(--fg);
+  font-size: var(--fs-m);
+  text-align: left;
+}
+
+.pz-pick:disabled {
+  color: var(--fg-faint);
+}
+
+.pz-thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  height: 42px;
+  overflow: hidden;
+  border-radius: var(--r-1);
+  background: var(--bg-view);
+  color: var(--fg-faint);
+}
+
+.pz-thumb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pz-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pz-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pz-meta {
+  overflow: hidden;
+  color: var(--fg-faint);
+  font-size: var(--fs-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pz-rename {
+  display: flex;
+  flex: 1;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.pz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}

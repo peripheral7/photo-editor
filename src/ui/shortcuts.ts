@@ -4,6 +4,7 @@ import type { LocalText } from '../core/types'
 import { editor, type PanelTab } from '../state'
 import { pickFiles, takeFiles } from './files'
 import { t } from './i18n'
+import { isTyping, usesArrows } from './overlays/keys'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 /** 화면에 적는 보조 키 이름 */
@@ -12,7 +13,7 @@ export const MOD = IS_MAC ? '⌘' : 'Ctrl'
 export interface ShortcutInfo {
   keys: string[]
   label: LocalText
-  group: 'file' | 'edit' | 'view' | 'tool'
+  group: 'file' | 'edit' | 'view' | 'tool' | 'crop'
 }
 
 export const SHORTCUT_GROUPS: { id: ShortcutInfo['group']; name: LocalText }[] = [
@@ -20,6 +21,7 @@ export const SHORTCUT_GROUPS: { id: ShortcutInfo['group']; name: LocalText }[] =
   { id: 'edit', name: { ko: '편집', en: 'Edit' } },
   { id: 'view', name: { ko: '보기', en: 'View' } },
   { id: 'tool', name: { ko: '도구', en: 'Tools' } },
+  { id: 'crop', name: { ko: '자르기 · 부분', en: 'Crop & masks' } },
 ]
 
 export const SHORTCUTS: ShortcutInfo[] = [
@@ -43,18 +45,15 @@ export const SHORTCUTS: ShortcutInfo[] = [
   { group: 'tool', keys: ['C'], label: { ko: '자르기', en: 'Crop' } },
   { group: 'tool', keys: ['M'], label: { ko: '부분 보정', en: 'Masks' } },
   { group: 'tool', keys: ['W'], label: { ko: '흰색 고르기(스포이드)', en: 'White balance picker' } },
-  { group: 'tool', keys: ['Esc'], label: { ko: '도구 끝내기', en: 'Leave the tool' } },
+  { group: 'tool', keys: ['Esc'], label: { ko: '도구 끝내기 · 자르기 취소', en: 'Leave the tool / cancel crop' } },
+  { group: 'crop', keys: ['Enter'], label: { ko: '자르기 적용', en: 'Apply crop' } },
+  { group: 'crop', keys: ['←', '→', '↑', '↓'], label: { ko: '틀 조금씩 옮기기(Shift = 10)', en: 'Nudge the frame (Shift = 10)' } },
+  { group: 'crop', keys: ['Alt+←', 'Alt+→', 'Alt+↑', 'Alt+↓'], label: { ko: '틀 크기 바꾸기', en: 'Resize the frame' } },
+  { group: 'crop', keys: ['Space'], label: { ko: '누른 채 끌어 화면 옮기기', en: 'Hold and drag to pan' } },
+  { group: 'crop', keys: ['O'], label: { ko: '부분 보정 범위 보기', en: 'Show mask area' } },
+  { group: 'crop', keys: ['Delete'], label: { ko: '고른 부분 보정 지우기', en: 'Delete the selected mask' } },
   { group: 'tool', keys: ['?'], label: { ko: '단축키 안내', en: 'Keyboard shortcuts' } },
 ]
-
-const isTyping = (el: EventTarget | null): boolean => {
-  if (!(el instanceof HTMLElement)) return false
-  if (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true
-  return el instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button', 'file'].includes(el.type)
-}
-
-// 화살표를 스스로 쓰는 부품
-const usesArrows = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el instanceof HTMLInputElement || el.matches('[role="tab"], [role^="menuitem"], [role="slider"], [role="option"], [role="radio"]'))
 
 const TAB_KEYS: Record<string, PanelTab> = { a: 'auto', f: 'looks', d: 'adjust', m: 'mask' }
 const ZOOM_STEP = 1.25

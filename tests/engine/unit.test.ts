@@ -6,6 +6,7 @@ import type { AnalysisImage, EditParams, ResolvedParams } from '../../src/core/t
 import { fragmentSource, V_ALL, V_BLOOM, V_COLOR, V_DETAIL, V_FX, V_LOCAL, V_LUT, V_TONE } from '../../src/engine/glsl/main'
 import { boxBlur, buildGuides, minFilter, selfGuide } from '../../src/engine/guides'
 import { boxDownscale, floatsToHalf, fromHalf, toHalf, u16HalfLut, u16RowsToHalf } from '../../src/engine/half'
+import { areaResample, attachPrepared, needsProxy, preparedFor, prepareSource, proxyFactor, smallSize } from '../../src/engine/prepare'
 import * as T from '../../src/engine/tuning'
 import { beforeParams, buildCurveTable, buildHueLut, frameUniforms, paramUniforms, variantFor, wheelVector, type SourceInfo } from '../../src/engine/uniforms'
 
@@ -53,14 +54,114 @@ describe('half float', () => {
   })
 })
 
+describe('미리 다듬기(큰 16비트 원본)', () => {
+  const W = 4100
+  const H = 2740
+  const make = (): Uint16Array => {
+    const d = new Uint16Array(W * H * 3)
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 3
+        const v = 2000 + ((x * 7 + y * 13) % 4000) + (x > W / 2 ? 20000 : 0)
+        d[i] = v
+        d[i + 1] = v >> 1
+        d[i + 2] = Math.min(65535, v * 2)
+      }
+    return d
+  }
+  it('긴 변이 PROXY_EDGE 를 넘는 것만, 정수 배로 줄인다', () => {
+    expect(needsProxy(2048, 1365)).toBe(false)
+    expect(needsProxy(2049, 1365)).toBe(true)
+    expect(proxyFactor(6016, 4016)).toBe(3)
+    expect(proxyFactor(8192, 5461)).toBe(4)
+    expect(smallSize(6016, 4016)).toEqual({ width: T.GUIDE_EDGE, height: 256 })
+  })
+  it('줄인 판 = 상자 평균(half), 작은 그림의 평균 = 원본 평균, 길잡이는 바랄 때만', () => {
+    const data = make()
+    const p = prepareSource(data, 3, true, W, H)
+    expect(p.factor).toBe(3)
+    expect([p.width, p.height]).toEqual([Math.floor(W / 3), Math.floor(H / 3)])
+    expect(p.half.length).toBe(p.width * p.height * 4)
+    expect(p.guides).toBeNull()
+    // 한 칸: 3×3 화소 평균
+    const at = (px: number, py: number, c: number): number => {
+      let sum = 0
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) sum += data[((py * 3 + dy) * W + px * 3 + dx) * 3 + c]
+      return sum / 9 / 65535
+    }
+    for (const [px, py] of [[0, 0], [100, 50], [p.width - 1, p.height - 1]]) {
+      for (let c = 0; c < 3; c++) expect(fromHalf(p.half[(py * p.width + px) * 4 + c])).toBeCloseTo(at(px, py, c), 3)
+      expect(p.half[(py * p.width + px) * 4 + 3]).toBe(0x3c00)
+    }
+    // 작은 그림 평균 = 줄인 판이 덮는 곳의 원본 평균
+    const mean = [0, 0, 0]
+    for (let y = 0; y < p.height * 3; y++) for (let x = 0; x < p.width * 3; x++) for (let c = 0; c < 3; c++) mean[c] += data[(y * W + x) * 3 + c]
+    const n = p.width * 3 * p.height * 3 * 65535
+    const sm = [0, 0, 0]
+    for (let i = 0; i < p.small.data.length; i += 3) for (let c = 0; c < 3; c++) sm[c] += p.small.data[i + c]
+    for (let c = 0; c < 3; c++) expect(sm[c] / (p.small.width * p.small.height) / (mean[c] / n)).toBeCloseTo(1, 2)
+    expect([p.small.width, p.small.height]).toEqual([T.GUIDE_EDGE, Math.round((H * T.GUIDE_EDGE) / W)])
+    const g = prepareSource(data, 3, true, W, H, { guides: true, baseExposure: 1 })
+    expect(g.guides?.tone.length).toBe(p.small.width * p.small.height * 4)
+    expect(g.baseExposure).toBe(1)
+  })
+  it('감마 16비트는 선형으로 바꿔 평균한다', () => {
+    const d = new Uint16Array(W * H * 3).fill(32768)
+    const p = prepareSource(d, 3, false, W, H)
+    expect(fromHalf(p.half[0])).toBeCloseTo(0.214, 2)
+    expect(p.small.data[0]).toBeCloseTo(0.214, 2)
+  })
+  it('넓이 평균으로 줄여도 평균이 같다', () => {
+    const src = { width: 7, height: 5, data: new Float32Array(7 * 5 * 3).map((_, i) => (i % 11) / 10) }
+    const out = areaResample(src, 4, 3)
+    const mean = (a: Float32Array): number => a.reduce((x, y) => x + y, 0) / a.length
+    expect(mean(out.data)).toBeCloseTo(mean(src.data), 5)
+    expect(areaResample(src, 7, 5).data).toEqual(src.data)
+  })
+  it('붙여 둔 자료는 크기가 맞을 때만 돌려준다', () => {
+    const img = { kind: 'raw', width: W, height: H, pixels: { type: 'u16', data: new Uint16Array(0), channels: 3, linear: true }, baseExposure: 0, whiteLevel: 1, meta: { fileName: 'x', fileSize: 0, format: 'X', width: W, height: H, bitDepth: 16 } } as const
+    const f = 3
+    const ok = { factor: f, width: Math.floor(W / f), height: Math.floor(H / f), half: new Uint16Array(Math.floor(W / f) * Math.floor(H / f) * 4), small: { width: 1, height: 1, data: new Float32Array(3) }, guides: null, baseExposure: 0 }
+    expect(preparedFor(img as never)).toBeUndefined()
+    attachPrepared(img as never, ok)
+    expect(preparedFor(img as never)).toBe(ok)
+    attachPrepared(img as never, { ...ok, width: ok.width - 1 })
+    expect(preparedFor(img as never)).toBeUndefined()
+  })
+})
+
 describe('기본 톤', () => {
   it('엔진의 상수가 core 의 baseCurve 와 같다', () => {
     const raw = (x: number): number => 1 / (1 + (T.BASE_M / x) ** T.BASE_C)
     for (const w of [1, 4, 8]) for (const x of [0.01, 0.18, 0.5, 1, 2, 3.9]) expect(Math.min(1, raw(x) / raw(w))).toBeCloseTo(baseCurve(x, w), 6)
-    // 역: 화면 → 장면 → 화면
-    const top = raw(T.NONE_WHITE)
-    const inv = (y: number): number => T.BASE_M * (y / (1 - y)) ** (1 / T.BASE_C)
-    for (const y of [0.01, 0.2, 0.5, 0.9, 0.999]) expect(raw(inv(y * top)) / top).toBeCloseTo(y, 6)
+    // sRGB 원본의 화면 → 장면 → 화면(수는 따로 — 기본 톤을 손봐도 sRGB 원본의 하이라이트 · 섀도는 그대로)
+    const scene = (x: number): number => 1 / (1 + (T.SCENE_M / x) ** T.SCENE_C)
+    const top = scene(T.NONE_WHITE)
+    const inv = (y: number): number => T.SCENE_M * (y / (1 - y)) ** (1 / T.SCENE_C)
+    for (const y of [0.01, 0.2, 0.5, 0.9, 0.999]) expect(scene(inv(y * top)) / top).toBeCloseTo(y, 6)
+    expect(scene(0.18)).toBeCloseTo(0.18, 3)
+  })
+  it('기본 톤 꼴: 중간 회색 유지 · 발끝은 누르고 · 어깨는 여유를 담는다', () => {
+    const raw = (x: number): number => 1 / (1 + (T.BASE_M / x) ** T.BASE_C)
+    expect(raw(0.18)).toBeCloseTo(0.18, 3)
+    // 로그 기울기: 그림자 > 중간 > 1 > 밝은 곳
+    const slope = (x: number, w: number): number => Math.log(baseCurve(x * 1.05, w) / baseCurve(x / 1.05, w)) / Math.log(1.05 ** 2)
+    for (const w of [1, 4, 6, 8]) {
+      expect(baseCurve(0.18, w)).toBeGreaterThan(0.175)
+      expect(baseCurve(0.18, w)).toBeLessThan(0.24)
+      expect(slope(0.02, w)).toBeGreaterThan(slope(0.18, w))
+      expect(slope(0.18, w)).toBeGreaterThan(1.2)
+      expect(slope(0.18, w)).toBeLessThan(1.45)
+      expect(slope(0.02, w)).toBeLessThan(1.7)
+      // 그림자는 선보다 아래(발끝)
+      expect(baseCurve(0.02, w)).toBeLessThan(0.02 * (baseCurve(0.18, w) / 0.18))
+    }
+    // 장면 1.0 위의 여유(2.5스톱)가 화면에서 구별된다
+    const enc = (v: number): number => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
+    const top = [1, 2, 4].map((x) => enc(baseCurve(x, 6)) * 255)
+    expect(top[1] - top[0]).toBeGreaterThan(12)
+    expect(top[2] - top[1]).toBeGreaterThan(4)
+    expect(top[0]).toBeLessThan(235)
   })
   it('하이라이트 · 섀도: 주변 밝기의 순서가 뒤집히지 않는다', () => {
     // 셰이더 hsDelta 와 같은 식

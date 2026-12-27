@@ -177,13 +177,14 @@ export function solveWb(rgb: [number, number, number]): { temp: number; tint: nu
 
 // ───────── 기본 톤(RAW 표준) ─────────
 
-export const BASE_C = 1.3
-export const BASE_M = 0.578 // f(0.18) = 0.18 이 되게 맞춘 값
+/** 대비(로그 기울기): 발끝 쪽 기울기 = 이 값, 중간 회색에서 약 1.3 — 카메라 표준 JPEG 근처 */
+export const BASE_C = 1.6
+export const BASE_M = 0.4644 // f(0.18) = 0.18 이 되게 맞춘 값(BASE_C 를 바꾸면 같이)
 
 const baseRaw = (x: number): number => (x <= 0 ? 0 : 1 / (1 + Math.pow(BASE_M / x, BASE_C)))
 
 /**
- * RAW 표준 기본 톤: 선형 장면값 → 선형 화면값(0..1). 중간 회색(0.18)은 거의 그대로, 밝은 곳은 어깨로 눌러 담는다.
+ * RAW 표준 기본 톤: 선형 장면값 → 선형 화면값(0..1). 중간 회색(0.18)은 거의 그대로, 어두운 곳은 발끝으로 눌러 대비를 주고 밝은 곳은 어깨로 눌러 담는다.
  * white = 원본이 담는 가장 밝은 값(DecodedImage.whiteLevel) → 화면 1.
  */
 export function baseCurve(x: number, white: number): number {

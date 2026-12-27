@@ -1,5 +1,6 @@
 // 디코더 들머리 — 파일 → DecodedImage. 실제 일은 워커(worker.ts)가 한다
 import type { DecodedImage, DecodeOptions, Decoder } from '../core/types'
+import { attachPrepared } from '../engine/prepare'
 import { ALL_EXT, extOf } from './formats'
 import { DecodeError, type WorkerRequest, type WorkerResponse } from './protocol'
 
@@ -85,6 +86,8 @@ class Lane {
       case 'done':
         // 큰 RAW 뒤에는 워커를 버려 wasm 메모리를 돌려받는다
         if (msg.recycle) this.drop()
+        // 워커가 다듬어 둔 것을 그림에 붙여 둔다 — 엔진이 setImage 에서 찾아 쓴다
+        if (msg.prepared) attachPrepared(msg.image, msg.prepared)
         this.finish(job, () => job.resolve(msg.image))
         break
       case 'thumb':

@@ -353,6 +353,11 @@ export interface Renderer {
   renderFull(p: ResolvedParams, opts?: ExportRenderOptions): Promise<HTMLCanvasElement | OffscreenCanvas>
   /** 방향 잡은 그림 좌표(0..1)의 원본 색(선형 sRGB, 5×5 평균) — 화이트밸런스 스포이드 */
   sampleSource(u: number, v: number): [number, number, number]
+  /**
+   * 끄는 중(슬라이더 · 곡선 점을 움직이는 동안)임을 알린다. 최근 프레임이 느린 기기에서만 그동안 낮은 해상도로 그리고,
+   * false 가 오면(또는 잠깐 멈추면) 제 해상도로 다시 그린다. 없는 렌더러도 있다(선택)
+   */
+  setInteractive?(on: boolean): void
   dispose(): void
 }
 

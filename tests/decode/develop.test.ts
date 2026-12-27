@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { developCamera, FADE_START } from '../../src/decode/develop'
+import { developCamera, FADE_START, NEG_DARK } from '../../src/decode/develop'
 
 const ID = [
   [1, 0, 0],
@@ -14,12 +14,14 @@ const run = (data: Uint16Array, pre = PRE, m = ID): number[] => Array.from(devel
 
 describe('developCamera — 하이라이트', () => {
   it('넘치지 않은 화소는 그대로', () => {
-    const out = run(px(0.2, 0.3, 0.1, 0.5, 0.3, 0.4))
+    // 둘째 화소는 세 채널 모두 제 포화의 FADE_START 아래
+    const out = run(px(0.2, 0.3, 0.1, 0.5, 0.25, 0.3))
     expect(out[0]).toBeCloseTo(0.2, 4)
     expect(out[1]).toBeCloseTo(0.3, 4)
     expect(out[2]).toBeCloseTo(0.1, 4)
     expect(out[3]).toBeCloseTo(0.5, 4)
-    expect(out[4]).toBeCloseTo(0.3, 4)
+    expect(out[4]).toBeCloseTo(0.25, 4)
+    expect(out[5]).toBeCloseTo(0.3, 4)
   })
 
   it('포화 문턱 아래(찬 정도 < FADE_START)는 한 값도 바뀌지 않는다', () => {
@@ -59,12 +61,57 @@ describe('developCamera — 하이라이트', () => {
     expect(out[2]).toBeCloseTo(0.05, 3)
   })
 
-  it('살색: 초록이 넘치면 누렇게 뜨지 않고 흰색으로 간다', () => {
-    // 참값 빨강이 초록의 1.3배. 초록이 묶인 채 빨강이 0.6 → 흰색(0.6, 0.6, 0.6)
+  it('살색: 초록이 넘쳐도 누렇게도 자홍으로도 뜨지 않고, 더 밝아지면 흰색으로 간다', () => {
+    // 참값 (0.6, 0.46, 0.37) — 초록이 막 넘쳤다. 초록은 빨강과 파랑 사이에 남고, 색은 조금 옅어진다
     const out = run(px(0.6, PRE[1], 0.37))
     expect(out[0]).toBeCloseTo(0.6, 3)
-    expect(out[1]).toBeCloseTo(0.6, 2)
-    expect(out[2]).toBeCloseTo(0.6, 2)
+    expect(out[1]).toBeGreaterThan(out[2] + 0.03)
+    expect(out[1]).toBeLessThan(out[0] - 0.03)
+    expect(out[1]).toBeGreaterThanOrEqual(PRE[1])
+    expect(out[2]).toBeGreaterThanOrEqual(0.37 - 1e-4)
+    // 초록 위치(빨강 ↔ 파랑 사이 비율)가 참값 근처: 누렇게(1 쪽) · 자홍으로(0 쪽) 쏠리지 않는다
+    const pos = (v: number[]): number => (v[1] - v[2]) / (v[0] - v[2])
+    expect(pos(out)).toBeGreaterThan(0.25)
+    expect(pos(out)).toBeLessThan(0.65)
+    // 같은 색을 1.4배 밝히면(초록 · 파랑이 넘친다) 흰색
+    const hot = run(px(0.84, PRE[1], 0.518))
+    expect(Math.max(...hot) - Math.min(...hot)).toBeLessThan(0.03)
+    expect(hot[0]).toBeCloseTo(0.84, 2)
+  })
+
+  it('하늘색: 초록이 넘쳐도 청록으로 쏠리지 않는다', () => {
+    // 파랑 배율이 가장 큰 화이트밸런스(텅스텐) — 하늘색(0.35 : 0.6 : 1)은 초록이 먼저 넘친다
+    const pre = [0.64, 0.47, 1]
+    // 참값 (0.315, 0.54, 0.9): 초록이 0.47 에 묶였다
+    const out = run(px(0.315, pre[1], 0.9), pre)
+    expect(out[2]).toBeGreaterThan(out[1])
+    expect(out[1]).toBeGreaterThan(out[0])
+    // 초록 위치(빨강 ↔ 파랑 사이 비율)가 참값 0.385 근처 — 파랑 높이(1)로 올라가면 청록
+    const pos = (out[1] - out[0]) / (out[2] - out[0])
+    expect(pos).toBeGreaterThan(0.25)
+    expect(pos).toBeLessThan(0.5)
+  })
+
+  it('넘친 채널이 늘수록 흰색에 가까워진다', () => {
+    const sat = (v: number[]): number => (Math.max(...v) - Math.min(...v)) / Math.max(...v)
+    // 진한 주황(1 : 0.3 : 0.08)을 밝혀 간다: 아무것도 안 넘침 → 빨강만 넘침 → 빨강 · 초록 넘침
+    const cam = (k: number): number[] => [Math.min(k, PRE[0]), Math.min(k * 0.3, PRE[1]), Math.min(k * 0.08, PRE[2])]
+    const none = sat(run(px(...cam(0.5))))
+    const one = sat(run(px(...cam(1.02))))
+    const two = sat(run(px(...cam(1.6))))
+    expect(none).toBeCloseTo(0.92, 2)
+    expect(one).toBeGreaterThan(0.5)
+    expect(one).toBeLessThan(none)
+    expect(two).toBeLessThan(0.05)
+    // 흰색으로 가는 길이 넓다: 채도가 처음의 90% 에서 10% 로 떨어지는 데 0.5 스톱 넘게 걸린다
+    let k90 = 0
+    let k10 = 0
+    for (let k = 0.3; k <= 3; k *= 1.01) {
+      const v = sat(run(px(...cam(k))))
+      if (!k90 && v < none * 0.9) k90 = k
+      if (!k10 && v < none * 0.1) k10 = k
+    }
+    expect(Math.log2(k10 / k90)).toBeGreaterThan(0.5)
   })
 
   it('색 → 흰색이 계단 없이 이어진다', () => {
@@ -79,8 +126,8 @@ describe('developCamera — 하이라이트', () => {
       expect(out[1]).toBeGreaterThanOrEqual(prev[1] - 1e-4)
       prev = out
     }
-    // 1% 씩 밝힐 때 한 걸음이 6% 를 넘지 않는다(주황 → 흰색이 0.3 EV 에 걸쳐 넘어간다 — 딱 끊기면 한 걸음이 80% 쯤)
-    expect(maxStep).toBeLessThan(0.06)
+    // 1% 씩 밝힐 때 한 걸음이 4% 를 넘지 않는다(주황 → 흰색이 넓게 넘어간다 — 딱 끊기면 한 걸음이 80% 쯤)
+    expect(maxStep).toBeLessThan(0.04)
   })
 
   it('여유(EV) = log2(1 / 가장 작은 배율)', () => {
@@ -109,6 +156,77 @@ describe('developCamera — 행렬 · 색 수', () => {
     expect(out[8]).toBe(0)
     const hot = run(px(0.9, 0.1, 0.1), [1, 1, 1], m)
     expect(hot[0]).toBe(1)
+  })
+
+  it('어두운 곳의 음수는 이웃에서 갚아 평균 색을 지킨다', () => {
+    const m = [
+      [1.6, -0.45, -0.15],
+      [-0.2, 1.6, -0.4],
+      [0, -0.4, 1.4],
+    ]
+    // 어둡고 푸르스름한 면 + 노이즈: 빨강이 자주 음수가 된다
+    const W = 96
+    const H = 64
+    const make = (): Uint16Array => {
+      const d = new Uint16Array(W * H * 3)
+      let seed = 12345
+      const rnd = (): number => {
+        seed = (seed * 1664525 + 1013904223) >>> 0
+        return seed / 4294967296
+      }
+      const gauss = (): number => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd())
+      for (let i = 0; i < W * H; i++) {
+        d[i * 3] = Math.max(0, Math.round(150 + 70 * gauss()))
+        d[i * 3 + 1] = Math.max(0, Math.round(260 + 70 * gauss()))
+        d[i * 3 + 2] = Math.max(0, Math.round(330 + 70 * gauss()))
+      }
+      return d
+    }
+    const src = make()
+    // 참값: 자르지 않은 평균
+    const truth = [0, 0, 0]
+    let negR = 0
+    for (let i = 0; i < W * H; i++) {
+      for (let c = 0; c < 3; c++) truth[c] += m[c][0] * src[i * 3] + m[c][1] * src[i * 3 + 1] + m[c][2] * src[i * 3 + 2]
+      if (m[0][0] * src[i * 3] + m[0][1] * src[i * 3 + 1] + m[0][2] * src[i * 3 + 2] < 0) negR++
+    }
+    const mean = (d: Uint16Array): number[] => {
+      const a = [0, 0, 0]
+      for (let i = 0; i < d.length; i += 3) for (let c = 0; c < 3; c++) a[c] += d[i + c]
+      return a
+    }
+    expect(negR / (W * H)).toBeGreaterThan(0.1)
+    const clipOnly = [0, 0, 0]
+    for (let i = 0; i < W * H; i++) for (let c = 0; c < 3; c++) clipOnly[c] += Math.max(0, m[c][0] * src[i * 3] + m[c][1] * src[i * 3 + 1] + m[c][2] * src[i * 3 + 2])
+    const out = mean(developCamera({ data: make(), colors: 3, preMul: [1, 1, 1], rgbCam: m, width: W }).data)
+    const bias = (v: number[]): number => v[0] / v[1] / (truth[0] / truth[1]) - 1
+    // 그냥 자르면 빨강이 뜬다. 갚으면 그 치우침이 1/3 아래로 준다
+    expect(bias(clipOnly)).toBeGreaterThan(0.03)
+    expect(Math.abs(bias(out))).toBeLessThan(bias(clipOnly) / 3)
+    // 너비를 모르면 오른쪽 이웃만으로 갚는다
+    const flat = mean(developCamera({ data: make(), colors: 3, preMul: [1, 1, 1], rgbCam: m }).data)
+    expect(Math.abs(bias(flat))).toBeLessThan(bias(clipOnly) / 3)
+  })
+
+  it('밝은 곳의 음수(색 영역 밖 진한 색)는 이웃에 넘기지 않는다', () => {
+    const m = [
+      [1.6, -0.4, -0.2],
+      [-0.2, 1.6, -0.4],
+      [0, -0.4, 1.4],
+    ]
+    // 진한 파랑(빨강 · 초록 음수) 옆의 회색: 회색은 그대로
+    const blue = NEG_DARK[1] * 4
+    const d = px(0.02, 0.05, blue, 0.2, 0.2, 0.2, 0.02, 0.05, blue, 0.2, 0.2, 0.2)
+    const out = Array.from(developCamera({ data: d, colors: 3, preMul: [1, 1, 1], rgbCam: m, width: 2 }).data).map((v) => v / MAX)
+    expect(out[0]).toBe(0)
+    expect(out[1]).toBe(0)
+    expect(out[3]).toBeCloseTo(0.2, 3)
+    expect(out[4]).toBeCloseTo(0.2, 3)
+    expect(out[9]).toBeCloseTo(0.2, 3)
+    // 같은 색이 어두우면(노이즈 크기) 이웃이 갚는다
+    const dark = px(0.0005, 0.00125, blue / 40, 0.005, 0.005, 0.005)
+    const low = Array.from(developCamera({ data: dark, colors: 3, preMul: [1, 1, 1], rgbCam: m, width: 2 }).data).map((v) => v / MAX)
+    expect(low[3]).toBeLessThan(0.005 - 0.0005)
   })
 
   it('행렬이 비어 있으면 그대로 넘긴다', () => {

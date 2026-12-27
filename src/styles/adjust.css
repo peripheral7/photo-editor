@@ -1,0 +1,144 @@
+/* 조정 탭 — 구역 안 줄 · 작은 제목 · 안내 */
+
+/* 이름 칸 + 조작 칸(슬라이더와 같은 칸 나눔) */
+.adj-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  margin-bottom: var(--sp-1);
+}
+
+.adj-row-label {
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-size: var(--fs-m);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adj-tabs {
+  margin-bottom: var(--sp-2);
+}
+
+.adj-group + .adj-group,
+.slider + .adj-group,
+.wheels + .adj-group,
+.adj-hint + .adj-group {
+  margin-top: var(--sp-2);
+}
+
+.adj-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: calc(var(--row-h) - var(--sp-1));
+  color: var(--fg-faint);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
+}
+
+.adj-group-title::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: '';
+}
+
+/* 그럴 때만 나오는 한 줄 안내 */
+.adj-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--r-2);
+  background: var(--bg-control);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+
+.adj-hint .btn {
+  flex: none;
+  background: var(--bg-active);
+}
+
+/* 작은 숫자 칸 */
+.adj-num {
+  width: 52px;
+  height: calc(var(--ctl-h) - 6px);
+  padding: 0 var(--sp-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-view);
+  color: var(--fg);
+  font-size: var(--fs-m);
+  text-align: right;
+}
+
+.adj-num:focus {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+.adj-num:disabled {
+  color: var(--fg-faint);
+  opacity: 0.55;
+}
+
+.adj-unit {
+  color: var(--fg-faint);
+  font-size: var(--fs-s);
+}
+
+/* 화이트밸런스: 광원 + 켈빈 */
+.adj-wb-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  margin-bottom: var(--sp-1);
+}
+
+.btn.adj-wb-preset {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 0 var(--sp-2);
+  background: var(--bg-control);
+  color: var(--fg);
+}
+
+.btn.adj-wb-preset .btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btn.adj-wb-preset .icon {
+  color: var(--fg-faint);
+}
+
+.adj-kelvin {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* 프리셋 단추 줄 */
+.adj-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+}
+
+.adj-chips .btn {
+  flex: 1 1 auto;
+}
+
+.adjust .btn[data-block] {
+  margin-bottom: var(--sp-1);
+}

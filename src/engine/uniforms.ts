@@ -170,7 +170,12 @@ function maskUniforms(masks: LocalMask[], overlayId: string | null, u: Record<st
 }
 
 /** 편집값에서 나오는 값(보는 위치와 무관) */
-export function paramUniforms(p: ResolvedParams, src: SourceInfo, opts: { overlayId?: string | null; hasLut?: boolean; lutSize?: number } = {}): ParamUniforms {
+export function paramUniforms(
+  p: ResolvedParams,
+  src: SourceInfo,
+  /** noGuides = 길잡이 판이 아직 없다(주변 밝기 대신 화소 밝기로 — 길잡이가 오면 다시 계산한다) */
+  opts: { overlayId?: string | null; hasLut?: boolean; lutSize?: number; noGuides?: boolean } = {},
+): ParamUniforms {
   const u: Record<string, UValue> = {}
   const wb = wbGains(clamp(p.wb.temp, -100, 100), clamp(p.wb.tint, -100, 100))
   const ev = 2 ** p.light.exposure
@@ -227,7 +232,8 @@ export function paramUniforms(p: ResolvedParams, src: SourceInfo, opts: { overla
 
   const wantLocal = maskUniforms(p.masks, opts.overlayId ?? null, u)
   const localTone = p.masks.some((m) => m.on && (m.adj.highlights !== 0 || m.adj.shadows !== 0 || m.adj.clarity !== 0))
-  u.uUseGuideT = p.light.highlights !== 0 || p.light.shadows !== 0 || p.presence.clarity !== 0 || p.presence.dehaze !== 0 || localTone ? 1 : 0
+  const tone = p.light.highlights !== 0 || p.light.shadows !== 0 || p.presence.clarity !== 0 || p.presence.dehaze !== 0 || localTone
+  u.uUseGuideT = tone && !opts.noGuides ? 1 : 0
   u.uUseGuideA = p.presence.texture !== 0 || d.colorNoise > 0 ? 1 : 0
 
   return {
@@ -236,7 +242,7 @@ export function paramUniforms(p: ResolvedParams, src: SourceInfo, opts: { overla
     wantLocal,
     wantLut,
     wantBloom: e.glow > 0 || e.halation > 0,
-    wantTone: u.uUseGuideT === 1 || p.presence.texture !== 0,
+    wantTone: tone || p.presence.texture !== 0,
     wantColor: u.uColorOn === 1 || p.masks.some((m) => m.on && m.adj.saturation !== 0),
     wantFx: e.vignette !== 0 || e.grain > 0,
     curve,

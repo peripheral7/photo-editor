@@ -264,8 +264,8 @@ export interface EditorState {
   setFlags(f: Partial<ViewFlags>): void
   toggleFlag(name: 'before' | 'clipWarn' | 'split'): void
   setActiveMask(id: string | null): void
-  /** 부분 보정 더하기. 가득 찼으면 null */
-  addMask(type: MaskType): string | null
+  /** 부분 보정 더하기. 가득 찼으면 null. init = 처음 자리 · 크기(없으면 그림 가운데) */
+  addMask(type: MaskType, init?: Partial<Omit<LocalMask, 'id' | 'type' | 'adj'>>): string | null
   updateMask(id: string, patch: Partial<Omit<LocalMask, 'adj'>> & { adj?: Partial<MaskAdjust> }, opts?: ValueOptions): void
   removeMask(id: string): void
 
@@ -879,7 +879,7 @@ export const useEditor = create<EditorState>()(
         set((s) => ({ activeMaskId: id, flags: { ...s.flags, maskOverlay: s.flags.maskOverlay === null ? null : id } }))
       },
 
-      addMask: (type) => {
+      addMask: (type, init) => {
         const d = findDoc()
         if (!d) return null
         if (d.params.masks.length >= MAX_MASKS) {
@@ -887,7 +887,7 @@ export const useEditor = create<EditorState>()(
           return null
         }
         const id = uid()
-        get().update((p) => ({ ...p, masks: [...p.masks, defaultMask(type, id)] }))
+        get().update((p) => ({ ...p, masks: [...p.masks, { ...defaultMask(type, id), ...init, id, type }] }))
         get().commit(L_MASK_ADD)
         get().setActiveMask(id)
         return id

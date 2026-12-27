@@ -268,7 +268,7 @@ export async function openRaw(bytes: Uint8Array, opts: RawOptions): Promise<RawS
         // wasm 쪽 자료를 먼저 놓는다(다음 단계가 큰 배열을 쓴다)
         dispose()
 
-        const dev = developCamera({ data: img.data, colors: img.colors, preMul: color.pre_mul ?? [1, 1, 1], rgbCam: color.rgb_cam ?? [] })
+        const dev = developCamera({ data: img.data, colors: img.colors, preMul: color.pre_mul ?? [1, 1, 1], rgbCam: color.rgb_cam ?? [], width: img.width })
         const baseline = color.dng_levels?.baseline_exposure
         const exposure = estimateBaseExposure({
           raw: lumaSamplesU16(dev.data, 3),

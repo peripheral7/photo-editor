@@ -1,5 +1,6 @@
 // 알림. 띄우기: editor().toast('글', 'ok' | 'info' | 'error', { label, run })
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { editor, useEditor, type ToastItem } from '../../state'
 import { t } from '../i18n'
 import { Icon } from './icons'
@@ -36,11 +37,19 @@ function Toast({ item }: { item: ToastItem }) {
 
 export function Toaster() {
   const toasts = useEditor((s) => s.toasts)
-  return (
+  const dialog = useEditor((s) => s.dialog)
+  const [host, setHost] = useState<Element | null>(null)
+  // 열린 대화창은 맨 위 층 — 그 안으로 옮겨야 보이고 눌린다
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setHost(dialog ? document.querySelector('dialog.dialog[open]') : null))
+    return () => cancelAnimationFrame(frame)
+  }, [dialog])
+  const node = (
     <div className="toaster">
       {toasts.map((item) => (
         <Toast key={item.id} item={item} />
       ))}
     </div>
   )
+  return host?.isConnected ? createPortal(node, host) : node
 }

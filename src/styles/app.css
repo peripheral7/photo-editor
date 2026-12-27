@@ -337,36 +337,6 @@
   background: var(--accent);
 }
 
-/* 임시 오버레이 */
-.crop-frame {
-  position: absolute;
-  border: 1px solid var(--fg);
-  box-shadow: 0 0 0 9999px var(--bg-veil);
-}
-
-.mask-pin {
-  position: absolute;
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
-  border: 2px solid var(--fg);
-  border-radius: 50%;
-  background: var(--bg-veil);
-  pointer-events: auto;
-}
-
-.mask-pin[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-
-.wbpick {
-  position: absolute;
-  inset: 0;
-  cursor: crosshair;
-  pointer-events: auto;
-}
-
 /* ───────── 빈 화면 ───────── */
 
 .empty {
@@ -629,39 +599,6 @@
 
 .panel-body:focus-visible {
   box-shadow: none;
-}
-
-.histogram {
-  position: relative;
-  height: 72px;
-  border-radius: var(--r-1);
-  background: var(--bg-view);
-}
-
-.histogram canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.histogram[data-clip-low]::before,
-.histogram[data-clip-high]::after {
-  position: absolute;
-  top: 4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  content: '';
-}
-
-.histogram[data-clip-low]::before {
-  left: 4px;
-  background: var(--ch-b);
-}
-
-.histogram[data-clip-high]::after {
-  right: 4px;
-  background: var(--ch-r);
 }
 
 /* ───────── 중간 너비 ───────── */

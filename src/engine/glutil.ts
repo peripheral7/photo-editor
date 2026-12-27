@@ -10,38 +10,64 @@ export interface Program {
   info: Map<string, { loc: WebGLUniformLocation; type: number } | null>
 }
 
-function compile(gl: GL, type: number, src: string, label: string): WebGLShader {
-  const sh = gl.createShader(type)
-  if (!sh) throw new Error(`engine: shader 를 만들 수 없다(${label})`)
-  gl.shaderSource(sh, src)
-  gl.compileShader(sh)
-  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-    const log = gl.getShaderInfoLog(sh) ?? ''
-    const m = /ERROR: \d+:(\d+)/.exec(log)
-    const lines = src.split('\n')
-    const at = m ? Number(m[1]) : 0
-    const near = at ? lines.slice(Math.max(0, at - 3), at + 2).map((l, i) => `${Math.max(1, at - 2) + i}: ${l}`).join('\n') : ''
-    gl.deleteShader(sh)
-    throw new Error(`engine: shader 컴파일 실패(${label})\n${log}\n${near}`)
-  }
-  return sh
+/** 컴파일 · 링크를 걸어만 둔 프로그램(끝났는지는 programReady 로 묻는다) */
+export interface PendingProgram {
+  prog: WebGLProgram
+  vs: WebGLShader
+  fs: WebGLShader
+  vsSrc: string
+  fsSrc: string
+  label: string
 }
 
-export function createProgram(gl: GL, vs: string, fs: string, label: string): Program {
+/** 컴파일 · 링크를 시작만 한다 — 결과를 묻기 전까지는 화면 스레드가 기다리지 않는다 */
+export function startProgram(gl: GL, vs: string, fs: string, label: string): PendingProgram {
   const prog = gl.createProgram()
-  if (!prog) throw new Error(`engine: program 을 만들 수 없다(${label})`)
-  const v = compile(gl, gl.VERTEX_SHADER, vs, `${label} vs`)
-  const f = compile(gl, gl.FRAGMENT_SHADER, fs, `${label} fs`)
+  const v = gl.createShader(gl.VERTEX_SHADER)
+  const f = gl.createShader(gl.FRAGMENT_SHADER)
+  if (!prog || !v || !f) throw new Error(`engine: program 을 만들 수 없다(${label})`)
+  gl.shaderSource(v, vs)
+  gl.compileShader(v)
+  gl.shaderSource(f, fs)
+  gl.compileShader(f)
   gl.attachShader(prog, v)
   gl.attachShader(prog, f)
   gl.linkProgram(prog)
-  gl.deleteShader(v)
-  gl.deleteShader(f)
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) {
-    const log = gl.getProgramInfoLog(prog) ?? ''
+  return { prog, vs: v, fs: f, vsSrc: vs, fsSrc: fs, label }
+}
+
+/** 뒤에서 하던 컴파일 · 링크가 끝났는가(KHR_parallel_shader_compile 이 있을 때만 뜻이 있다) */
+export function programReady(gl: GL, ext: { COMPLETION_STATUS_KHR: number } | null, p: PendingProgram): boolean {
+  if (!ext) return true
+  return !!gl.getProgramParameter(p.prog, ext.COMPLETION_STATUS_KHR)
+}
+
+function shaderError(gl: GL, sh: WebGLShader, src: string, label: string): Error {
+  const log = gl.getShaderInfoLog(sh) ?? ''
+  const m = /ERROR: \d+:(\d+)/.exec(log)
+  const lines = src.split('\n')
+  const at = m ? Number(m[1]) : 0
+  const near = at ? lines.slice(Math.max(0, at - 3), at + 2).map((l, i) => `${Math.max(1, at - 2) + i}: ${l}`).join('\n') : ''
+  return new Error(`engine: shader 컴파일 실패(${label})\n${log}\n${near}`)
+}
+
+/** 걸어 둔 프로그램을 마무리한다(아직 안 끝났으면 여기서 기다린다) */
+export function finishProgram(gl: GL, p: PendingProgram): Program {
+  const { prog, label } = p
+  const linked = gl.getProgramParameter(prog, gl.LINK_STATUS)
+  if (!linked && !gl.isContextLost()) {
+    // 어느 쪽이 틀렸는지 찾아 알린다
+    let err: Error | null = null
+    if (!gl.getShaderParameter(p.vs, gl.COMPILE_STATUS)) err = shaderError(gl, p.vs, p.vsSrc, `${label} vs`)
+    else if (!gl.getShaderParameter(p.fs, gl.COMPILE_STATUS)) err = shaderError(gl, p.fs, p.fsSrc, `${label} fs`)
+    else err = new Error(`engine: program 링크 실패(${label})\n${gl.getProgramInfoLog(prog) ?? ''}`)
+    gl.deleteShader(p.vs)
+    gl.deleteShader(p.fs)
     gl.deleteProgram(prog)
-    throw new Error(`engine: program 링크 실패(${label})\n${log}`)
+    throw err
   }
+  gl.deleteShader(p.vs)
+  gl.deleteShader(p.fs)
   const info: Program['info'] = new Map()
   const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) as number
   for (let i = 0; i < n; i++) {
@@ -52,6 +78,10 @@ export function createProgram(gl: GL, vs: string, fs: string, label: string): Pr
     if (loc) info.set(name, { loc, type: a.type })
   }
   return { prog, info }
+}
+
+export function createProgram(gl: GL, vs: string, fs: string, label: string): Program {
+  return finishProgram(gl, startProgram(gl, vs, fs, label))
 }
 
 /** 이름으로 값 넣기. 그 변형에 없는 이름은 건너뛴다 */

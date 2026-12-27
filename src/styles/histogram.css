@@ -1,0 +1,72 @@
+/* 히스토그램 — 그래프 + 양 끝 넘침 세모 */
+
+.histo {
+  position: relative;
+  height: 76px;
+  overflow: hidden;
+  border-radius: var(--r-1);
+  background: var(--bg-view);
+}
+
+.histo canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.histo-clip {
+  position: absolute;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-1);
+  color: var(--fg-faint);
+}
+
+.histo-clip[data-side='low'] {
+  left: 0;
+}
+
+.histo-clip[data-side='high'] {
+  right: 0;
+}
+
+.histo-clip svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+/* 넘친 쪽은 화면의 넘침 경고와 같은 색으로 채운다 */
+.histo-clip[data-hot] svg {
+  fill: currentColor;
+}
+
+.histo-clip[data-hot][data-side='low'] {
+  color: var(--ch-b);
+}
+
+.histo-clip[data-hot][data-side='high'] {
+  color: var(--ch-r);
+}
+
+.histo-clip:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.histo-clip[aria-pressed='true'] {
+  background: var(--bg-active);
+}
+
+.histo-clip:not([data-hot])[aria-pressed='true'] {
+  color: var(--fg);
+}
+
+.histo-clip:disabled {
+  opacity: 0.4;
+}

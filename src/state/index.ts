@@ -7,6 +7,8 @@ export {
   useImageReady,
   useChanged,
   useEnabled,
+  useBaseValue,
+  docBase,
   useDisplayGeometry,
   useSourceSize,
   useOutSize,

@@ -1,0 +1,164 @@
+/* 곡선 편집기 */
+
+.curve {
+  --curve-color: var(--ch-l);
+  --curve-hit: var(--ctl-h);
+  --curve-dot: calc(var(--thumb) - 2px);
+}
+
+.curve[data-channel='r'] {
+  --curve-color: var(--ch-r);
+}
+
+.curve[data-channel='g'] {
+  --curve-color: var(--ch-g);
+}
+
+.curve[data-channel='b'] {
+  --curve-color: var(--ch-b);
+}
+
+.curve[data-disabled] {
+  opacity: 0.45;
+}
+
+/* 채널 탭 글자를 그 채널 색으로 */
+.curve-tabs .tab[data-tab='r'] {
+  color: var(--ch-r);
+}
+
+.curve-tabs .tab[data-tab='g'] {
+  color: var(--ch-g);
+}
+
+.curve-tabs .tab[data-tab='b'] {
+  color: var(--ch-b);
+}
+
+.curve-plot {
+  position: relative;
+  /* 끝 점의 누르는 칸이 패널 밖으로 안 나가게 */
+  margin-inline: max(0px, calc(var(--curve-hit) / 2 - var(--sp-3)));
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  background: var(--bg-view);
+  cursor: crosshair;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.curve-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.curve-svg path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.curve-svg .curve-hist {
+  fill: var(--curve-color);
+  opacity: 0.16;
+}
+
+.curve-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.curve-base {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.curve-line {
+  stroke: var(--curve-color);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+/* 점: 누르는 칸은 크게, 보이는 점은 작게 */
+.curve-point {
+  position: absolute;
+  width: var(--curve-hit);
+  height: var(--curve-hit);
+  margin: calc(var(--curve-hit) / -2) 0 0 calc(var(--curve-hit) / -2);
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.curve-point:active {
+  cursor: grabbing;
+}
+
+.curve-point::after {
+  position: absolute;
+  inset: calc((var(--curve-hit) - var(--curve-dot)) / 2);
+  border: 1.5px solid var(--curve-color);
+  border-radius: 50%;
+  background: var(--bg-view);
+  content: '';
+  transition: opacity var(--dur) var(--ease);
+}
+
+.curve-point[data-picked]::after {
+  background: var(--curve-color);
+}
+
+.curve-point:focus-visible {
+  box-shadow: none;
+}
+
+.curve-point:focus-visible::after {
+  box-shadow: 0 0 0 2px var(--bg-view), 0 0 0 4px var(--accent);
+}
+
+.curve-point[data-removing]::after {
+  opacity: 0.25;
+}
+
+/* 고른 점의 값 · 더하기 · 지우기 */
+.curve-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  margin-top: var(--sp-2);
+}
+
+.curve-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.curve-field-label {
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+
+.curve-field .adj-num {
+  width: 44px;
+}
+
+.curve-bar-gap {
+  flex: 1;
+}
+
+@media (max-width: 760px) {
+  /* 좁은 패널에서 위아래로 넘길 자리를 남긴다 */
+  .curve-plot {
+    aspect-ratio: 2 / 1;
+  }
+}

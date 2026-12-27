@@ -1,7 +1,7 @@
 // 슬라이더 한 줄: 이름 · 띠 · 값. 끄는 동안 onChange, 놓으면 onCommit.
 // 더블클릭 = 처음 값, 값 칸에 숫자 입력, 화살표(Shift = 10걸음) · Home · End.
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { editor, sliderSpec, useEditor, useValue } from '../../state'
+import { editor, sliderSpec, useBaseValue, useEditor, useValue, type Label } from '../../state'
 import { fmtNum, t } from '../i18n'
 
 export interface SliderProps {
@@ -184,16 +184,21 @@ export interface ParamSliderProps {
   /** 편집값 경로. 범위 · 걸음 · 기본값은 SLIDERS 에서 찾는다. 예: 'light.exposure' · 'hsl.sat.3' · 'masks.0.adj.exposure' */
   path: string
   label: string
+  /** 기록에 남길 이름(기본 label) */
+  history?: Label
+  /** 채움이 시작하는 값(기본 SLIDERS 기본값) */
+  origin?: number
   track?: string
   format?: (v: number) => string
   disabled?: boolean
   hideLabel?: boolean
 }
 
-/** 스토어에 바로 묶인 슬라이더: 끄는 동안 setValue, 놓으면 commit(label) */
-export function ParamSlider({ path, label, ...rest }: ParamSliderProps) {
+/** 스토어에 바로 묶인 슬라이더: 끄는 동안 setValue, 놓으면 commit. 더블클릭 = 그 문서의 처음 값 */
+export function ParamSlider({ path, label, history, origin, ...rest }: ParamSliderProps) {
   const spec = sliderSpec(path)
   const value = useValue<number | undefined>(path)
+  const base = useBaseValue(path, spec.def)
   const hasDoc = useEditor((s) => s.currentId !== null)
   return (
     <Slider
@@ -202,9 +207,10 @@ export function ParamSlider({ path, label, ...rest }: ParamSliderProps) {
       min={spec.min}
       max={spec.max}
       step={spec.step}
-      def={spec.def}
+      def={base}
+      origin={origin ?? spec.def}
       onChange={(v) => editor().setValue(path, v)}
-      onCommit={() => editor().commit(label)}
+      onCommit={() => editor().commit(history ?? label)}
       disabled={rest.disabled ?? !hasDoc}
       track={rest.track}
       format={rest.format}

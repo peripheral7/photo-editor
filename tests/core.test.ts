@@ -31,9 +31,20 @@ describe('color', () => {
   it('기본 톤은 중간 회색 유지 · 단조 · 흰색 1', () => {
     expect(baseCurve(0.18, 1)).toBeGreaterThan(0.17)
     expect(baseCurve(0.18, 4)).toBeLessThan(0.21)
+    expect(baseCurve(0.18, 4)).toBeGreaterThan(0.175)
     expect(baseCurve(4, 4)).toBeCloseTo(1, 6)
+    expect(baseCurve(0, 4)).toBe(0)
     let prev = -1
     for (let x = 0; x <= 4; x += 0.01) { const y = baseCurve(x, 4); expect(y).toBeGreaterThanOrEqual(prev); prev = y }
+  })
+  it('기본 톤은 그림자를 누르고(발끝) 밝은 곳은 눌러 담는다(어깨)', () => {
+    // 중간 회색 아래는 선보다 어둡고, 위는 1.0 을 넘는 값까지 순서대로 담는다
+    expect(baseCurve(0.045, 4)).toBeLessThan(0.045 * 0.72)
+    expect(baseCurve(0.045, 4)).toBeGreaterThan(0.045 * 0.4)
+    expect(baseCurve(0.01, 4)).toBeGreaterThan(0.001)
+    expect(baseCurve(1, 4)).toBeLessThan(0.86)
+    expect(baseCurve(2, 4)).toBeGreaterThan(baseCurve(1, 4) + 0.08)
+    expect(baseCurve(3.5, 4)).toBeLessThan(1)
   })
   it('곡선 표', () => {
     const id = curveLut([[0, 0], [1, 1]], 256)

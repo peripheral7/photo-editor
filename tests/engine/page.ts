@@ -4,6 +4,7 @@ import { defaultParams } from '../../src/core/defaults'
 import { outputSize } from '../../src/core/geometry'
 import type { DecodedImage, Decoder, DeepPartial, EditParams, ImageMeta, LocalMask, Lut3D, ResolvedParams, ViewFlags } from '../../src/core/types'
 import { createRenderer } from '../../src/engine'
+import { attachPrepared, prepareSource } from '../../src/engine/prepare'
 import type { GlRenderer } from '../../src/engine/renderer'
 import { makeSuite } from './suite'
 
@@ -38,7 +39,7 @@ function resolve(patch: Patch = {}, linear = linearSource): ResolvedParams {
   }
 }
 
-function boot(opts: { forceNoFloat?: boolean; tile?: number } = {}): { caps: GlRenderer['caps']; renderer: string } {
+function boot(opts: { forceNoFloat?: boolean; tile?: number; syncUpload?: boolean } = {}): { caps: GlRenderer['caps']; renderer: string } {
   if (R) R.dispose()
   // 컨텍스트 설정이 달라질 수 있어 캔버스를 새로 만든다
   const fresh = canvas.cloneNode(false) as HTMLCanvasElement
@@ -117,10 +118,26 @@ async function loadFile(): Promise<Record<string, unknown>> {
   const tDecode = performance.now() - t0
   original = null
   linearSource = img.pixels.type === 'u16' && img.pixels.linear
+  // 올리는 동안 화면 스레드가 가장 오래 멈춘 시간을 잰다(타이머가 제때 못 도는 틈)
+  const probe = stallProbe()
   const t1 = performance.now()
   R.setImage(img)
   R.setParams(resolve())
+  const setImageMs = Math.round(performance.now() - t1)
+  const syncTimings = { ...R.timings }
+  // 큰 RAW 는 온 크기가 뒤에서 올라온다 — 그동안도 같이 잰다
+  const maybe = R as GlRenderer & { whenReady?: () => Promise<void>; sourceReady?: () => boolean }
+  const readyAtOnce = maybe.sourceReady ? maybe.sourceReady() : true
+  if (maybe.whenReady) await maybe.whenReady()
+  const fullMs = Math.round(performance.now() - t1)
+  await new Promise((r) => setTimeout(r, 60))
+  const longestStall = Math.round(probe.stop())
   return {
+    setImageMs,
+    fullMs,
+    readyAtOnce,
+    longestStall,
+    syncTimings,
     kind: img.kind,
     width: img.width,
     height: img.height,
@@ -130,9 +147,27 @@ async function loadFile(): Promise<Record<string, unknown>> {
     whiteLevel: img.whiteLevel,
     previewOnly: !!img.previewOnly,
     decodeMs: Math.round(tDecode),
-    setImageMs: Math.round(performance.now() - t1),
     timings: { ...R.timings },
     meta: img.meta,
+  }
+}
+
+/** 화면 스레드 멈춤 재기: 4ms 타이머 사이가 가장 길게 벌어진 시간(ms) */
+function stallProbe(): { stop: () => number } {
+  let last = performance.now()
+  let worst = 0
+  const tick = (): void => {
+    const now = performance.now()
+    if (now - last > worst) worst = now - last
+    last = now
+  }
+  const id = setInterval(tick, 4)
+  return {
+    stop: () => {
+      tick()
+      clearInterval(id)
+      return worst
+    },
   }
 }
 
@@ -209,15 +244,18 @@ function makeLinear(w: number, h: number, white: number, baseExposure: number): 
 }
 
 let linearScene: Float32Array | null = null
-function loadLinear(w = 1200, h = 800, white = 4, baseExposure = 2): { ms: number } {
+/** prepared = 디코드 워커가 하듯 줄인 판 · 길잡이를 미리 만들어 붙여 둔다 */
+function loadLinear(w = 1200, h = 800, white = 4, baseExposure = 2, prepared = false): { ms: number; prepareMs: number } {
   const { img, scene } = makeLinear(w, h, white, baseExposure)
   linearScene = scene
   original = null
   linearSource = true
+  const tp = performance.now()
+  if (prepared && img.pixels.type === 'u16') attachPrepared(img, prepareSource(img.pixels.data, img.pixels.channels, img.pixels.linear, w, h, { guides: true, baseExposure }))
   const t0 = performance.now()
   R.setImage(img)
   R.setParams(resolve())
-  return { ms: performance.now() - t0 }
+  return { ms: performance.now() - t0, prepareMs: t0 - tp }
 }
 
 // ───────── 재기 ─────────
@@ -458,6 +496,9 @@ function identityLut(n: number, f: (r: number, g: number, b: number) => [number,
 
 const E = {
   boot,
+  stallProbe,
+  /** 온 크기 원본이 다 올라올 때까지 */
+  whenReady: (): Promise<void> => (R as GlRenderer & { whenReady?: () => Promise<void> }).whenReady?.() ?? Promise.resolve(),
   load,
   loadBig,
   loadLinear,

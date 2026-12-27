@@ -23,6 +23,7 @@ export const V_ALL = 127
 
 const UNIFORMS = /* glsl */ `
 uniform sampler2D uSrc;     // 원본(선형으로 읽힌다)
+uniform sampler2D uSrcMip;  // 같은 원본, 밉 한 단계만 읽는 샘플러(노이즈 줄이기의 먼 이웃)
 uniform sampler2D uGuideA;  // 잔결 판(1/4, 흐린 색)
 uniform sampler2D uGuideT;  // 넓은 판 a b · 명료도 판 a b
 uniform sampler2D uGuideH;  // 안개 판 a b

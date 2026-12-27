@@ -2,6 +2,7 @@
 /// <reference lib="webworker" />
 import { baseCurve, linearToSrgb } from '../core/color'
 import type { DecodedImage, DecodeProgress, ImageMeta, PixelSource } from '../core/types'
+import { needsProxy, preparedBuffers, prepareSource, type Prepared } from '../engine/prepare'
 import { bitmapLuma, decodeBlob, orientBitmap, rgb8ToBitmap, shrinkBitmap } from './bitmap'
 import { convertColor, needsConversion } from './colorspace'
 import { jpegApp1, jpegOrientation, orientationSwaps, pickJpeg, scanContainer, type ContainerInfo, type EmbeddedJpeg } from './container'
@@ -459,6 +460,20 @@ async function thumbnail(file: File, size: number): Promise<ImageBitmap> {
   }
 }
 
+// ───────── 엔진에 넘길 준비 ─────────
+
+/** 큰 16비트 그림: 엔진이 화면 스레드에서 할 일(줄인 판 · 길잡이 계산)을 여기서 미리 한다 */
+function prepareFor(image: DecodedImage): Prepared | undefined {
+  const p = image.pixels
+  if (p.type !== 'u16' || !needsProxy(image.width, image.height)) return undefined
+  try {
+    return prepareSource(p.data, p.channels, p.linear, image.width, image.height, { guides: true, baseExposure: p.linear ? image.baseExposure || 0 : 0 })
+  } catch {
+    // 없어도 엔진이 스스로 만든다
+    return undefined
+  }
+}
+
 // ───────── 들머리 ─────────
 
 async function decode(id: number, file: File, opts: WorkerDecodeOptions): Promise<{ image: DecodedImage; recycle: boolean }> {
@@ -488,8 +503,9 @@ scope.onmessage = (e: MessageEvent<WorkerRequest>): void => {
     req.type === 'thumbnail'
       ? thumbnail(req.file, req.size).then((bitmap) => post({ id: req.id, type: 'thumb', bitmap, recycle: rawLoaded() }, [bitmap]))
       : decode(req.id, req.file, req.opts).then(({ image, recycle }) => {
+          const prepared = prepareFor(image)
           post({ id: req.id, type: 'progress', progress: { stage: 'done', ratio: 1 } })
-          post({ id: req.id, type: 'done', image, recycle }, transferOf(image))
+          post({ id: req.id, type: 'done', image, recycle, prepared }, prepared ? [...transferOf(image), ...preparedBuffers(prepared)] : transferOf(image))
         })
   run.catch((err: unknown) => post({ id: req.id, type: 'error', ...toError(err) }))
 }

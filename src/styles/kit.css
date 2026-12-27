@@ -496,6 +496,11 @@
   transform: translateX(-50%);
 }
 
+/* 대화창 위: 창 머리를 가리지 않게 맨 위에 */
+.dialog > .toaster {
+  top: var(--sp-1);
+}
+
 .toast {
   display: flex;
   align-items: center;

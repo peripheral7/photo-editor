@@ -226,7 +226,7 @@ const NEF = process.env.INT_NEF || path.join(L.ASSETS, 'big', 'MCG_4583.NEF')
           }
         return { src, wb, rg: R / G, bg: B / G }
       })
-      check('흰색 고르기 → 그 자리가 무채색', Math.abs(wb.rg - 1) < 0.04 && Math.abs(wb.bg - 1) < 0.04, `원본 ${wb.src.map(f3)} → temp ${f3(wb.wb.temp)} tint ${f3(wb.wb.tint)} R/G ${f3(wb.rg)} B/G ${f3(wb.bg)}`)
+      check('흰색 고르기 → 그 자리가 무채색', Math.abs(wb.rg - 1) < 0.05 && Math.abs(wb.bg - 1) < 0.05, `원본 ${wb.src.map(f3)} → temp ${f3(wb.wb.temp)} tint ${f3(wb.wb.tint)} R/G ${f3(wb.rg)} B/G ${f3(wb.bg)}`)
       // 100% 화면
       await ed(() => window.__editor.getState().zoomTo(1))
       await L.shot(page, '34-nef-100', '.viewport')

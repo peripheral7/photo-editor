@@ -177,6 +177,10 @@ export function makeSuite(E: EngineApi) {
     await E.load(NOISY)
     const flat: [number, number, number, number] = [0.3, 0.02, 0.9, 0.12]
     o.noiseDown = F({ detail: { noise: 80 } }, flat) / F({}, flat)
+    o.noiseMid = F({ detail: { noise: 35 } }, flat) / F({}, flat)
+    // 경계는 남는다: 줄무늬(대비 50%)의 폭이 그대로
+    const lines: [number, number, number, number] = [0.3, 0.65, 0.9, 0.95]
+    o.noiseKeepsEdges = E.stats(E.thumb({ detail: { noise: 80 } }, 8192), lines).std / E.stats(E.thumb({}, 8192), lines).std
     o.colorNoiseDown = E.chromaNoise(E.thumb({ detail: { colorNoise: 100 } }, 8192), flat) / E.chromaNoise(E.thumb({}, 8192), flat)
     // 색 경계는 번지지 않는다: 색 막대 바로 옆 회색의 채도가 그대로
     const beside: [number, number, number, number] = [0.105, 0.2, 0.115, 0.4]
@@ -470,6 +474,107 @@ export function makeSuite(E: EngineApi) {
     return out
   }
 
+  // ⑦ 큰 16비트 원본: 줄인 판을 먼저 올리고 온 크기는 뒤에서 — 그 사이에도 쓸 수 있고, 다 올라오면 한 번에 올린 것과 같다
+  async function deferred() {
+    const W = 3000
+    const H = 2000
+    const hs = { light: { shadows: 40, highlights: -40 } }
+    const anMean = (a: { data: Float32Array }): number => a.data.reduce((x, y) => x + y, 0) / a.data.length
+    // 기준: 한 번에 올리기
+    E.boot({ syncUpload: true })
+    const syncLoad = E.loadLinear(W, H, 4, 2)
+    const sync = { fit: E.thumb({}, 600), fitHs: E.thumb(hs, 600), full: E.thumb(hs, 3000), an: E.R.readAnalysis(256), exp: await E.full(hs, 1500) }
+    const out: Record<string, unknown> = { syncMs: syncLoad.ms }
+    for (const prepared of [false, true]) {
+      E.boot()
+      const ld = E.loadLinear(W, H, 4, 2, prepared)
+      const readyAtOnce = E.R.sourceReady()
+      // 올라오는 동안: 맞춤 화면 · 분석은 이미 쓸 만하다
+      const early = { fit: E.thumb({}, 600), fitHs: E.thumb(hs, 600), an: E.R.readAnalysis(256) }
+      // 내보내기는 온 크기를 기다렸다가 그린다
+      const exp = await E.full(hs, 1500)
+      const readyAfterExport = E.R.sourceReady()
+      await E.whenReady()
+      const late = { fit: E.thumb({}, 600), fitHs: E.thumb(hs, 600), full: E.thumb(hs, 3000), an: E.R.readAnalysis(256) }
+      out[prepared ? 'prepared' : 'plain'] = {
+        setImageMs: ld.ms,
+        prepareMs: ld.prepareMs,
+        timings: { ...E.R.timings },
+        readyAtOnce,
+        readyAfterExport,
+        earlyFit: E.diff(early.fit, sync.fit),
+        earlyFitHs: E.diff(early.fitHs, sync.fitHs),
+        earlyAnalysis: Math.abs(anMean(early.an) - anMean(sync.an)) / anMean(sync.an),
+        analysisSize: [early.an.width, early.an.height, sync.an.width, sync.an.height],
+        lateFit: E.diff(late.fit, sync.fit),
+        lateFitHs: E.diff(late.fitHs, sync.fitHs),
+        lateFull: E.diff(late.full, sync.full),
+        exportVsSync: E.diff(exp, sync.exp),
+        exportSize: [exp.width, exp.height],
+      }
+    }
+    // 올리는 도중에 다른 그림을 올려도 탈이 없다
+    E.boot()
+    E.loadLinear(W, H, 4, 2)
+    E.loadLinear(1200, 800, 4, 2)
+    out.replacedReady = E.R.sourceReady()
+    out.replacedSize = E.R.sourceSize()
+    out.replacedThumb = E.stats(E.thumb({}, 300)).mean
+    E.boot()
+    return out
+  }
+
+  // ⑧ 끄는 동안 가볍게: 프레임이 느린 기기(여기 소프트웨어 GL)에서만 줄여 그리고, 놓으면 제 해상도
+  async function interactive() {
+    const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+    const patch = (i: number) => ({ light: { exposure: 0.02 * i, contrast: 20 }, detail: { sharpen: 40, noise: 30, colorNoise: 20 } })
+    const out: Record<string, unknown> = {}
+    // 빠른 프레임(아주 작은 화면)은 끄는 중에도 제 해상도
+    E.boot()
+    await E.loadBig(SCENE, 3000, 2000)
+    const tiny = { width: 96, height: 64, scale: 1 }
+    for (let i = 0; i < 4; i++) {
+      E.frame(patch(i), tiny)
+      await wait(30)
+    }
+    E.R.setInteractive(true)
+    E.frame(patch(5), tiny)
+    out.fast = E.R.interactiveState()
+    E.R.setInteractive(false)
+    // 느린 프레임(큰 화면 100%)
+    E.boot()
+    await E.loadBig(SCENE, 3000, 2000)
+    const view = { width: 1200, height: 800, scale: 1 }
+    const fullMs = [E.frame(patch(0), view), E.frame(patch(0), view)]
+    const fullShot = E.grab()
+    await wait(60)
+    out.measured = E.R.interactiveState()
+    E.R.setInteractive(true)
+    const lowMs: number[] = []
+    for (let i = 1; i <= 4; i++) {
+      lowMs.push(E.frame(patch(i), view))
+      await wait(30)
+    }
+    out.during = E.R.interactiveState()
+    E.frame(patch(0), view)
+    out.lowVsFull = E.diff(E.grab(), fullShot)
+    // 끄다 멈추면 저절로 제 해상도로 다시 그린다
+    await wait(700)
+    out.settled = E.R.interactiveState()
+    // 놓으면 제 해상도
+    E.frame(patch(1), view)
+    out.draggingAgain = E.R.interactiveState()
+    E.R.setInteractive(false)
+    await wait(700)
+    out.released = E.R.interactiveState()
+    E.frame(patch(0), view)
+    out.againVsFull = E.diff(E.grab(), fullShot)
+    out.fullMs = fullMs
+    out.lowMs = lowMs
+    E.boot()
+    return out
+  }
+
   // 실수 판이 없는 기기 흉내
   async function noFloat() {
     const b = E.boot({ forceNoFloat: true })
@@ -699,5 +804,5 @@ export function makeSuite(E: EngineApi) {
     return out
   }
 
-  return { identity, directions, tiles, geometry, linear16, misc, noFloat, perf, shots }
+  return { identity, directions, tiles, geometry, linear16, misc, deferred, interactive, noFloat, perf, shots }
 }

@@ -1,8 +1,6 @@
 // 선형 빛 단계 — 기본 톤(RAW 표준 · 눌러 담기) · 하이라이트/섀도 · 디헤이즈 · 명료도/잔결
 import { BASE_CURVE_GLSL } from '../../core/color'
 import {
-  BASE_C,
-  BASE_M,
   CLARITY_DOWN,
   CLARITY_LIMIT,
   CLARITY_UP,
@@ -20,6 +18,8 @@ import {
   HL_UP,
   NONE_WHITE,
   NORM_MAX_MIX,
+  SCENE_C,
+  SCENE_M,
   SH_DOWN,
   SH_SOFT,
   SH_START,
@@ -33,17 +33,11 @@ import {
 } from '../tuning'
 import { f } from './common'
 
-/** 가정한 흰색에서의 baseRaw 값 */
-const NONE_TOP = 1 / (1 + (BASE_M / NONE_WHITE) ** BASE_C)
+/** 가정한 흰색에서의 sceneRaw 값 */
+const NONE_TOP = 1 / (1 + (SCENE_M / NONE_WHITE) ** SCENE_C)
 
 export const TONE_BASE = /* glsl */ `
 ${BASE_CURVE_GLSL}
-
-// baseRaw 의 역
-float baseRawInv(float y) {
-  y = clamp(y, 0.0, 0.99995);
-  return y <= 0.0 ? 0.0 : ${f(BASE_M)} * pow(y / (1.0 - y), ${f(1 / BASE_C)});
-}
 
 // 톤 기준 밝기 — 밝기 비율을 지켜 색이 바래지 않게, 채널 넘침은 줄이게
 float toneNorm(vec3 c) { return mix(luma(c), max3(c), ${f(NORM_MAX_MIX)}); }
@@ -75,9 +69,14 @@ vec3 toneBase(vec3 c, float peak) {
 `
 
 export const TONE = /* glsl */ `
-// 화면 값(0..1) ↔ 장면 값: sRGB 원본도 RAW 와 같은 식으로 하이라이트 · 섀도를 다루려고
-float dispToScene(float y) { return baseRawInv(y * ${f(NONE_TOP)}); }
-float sceneToDisp(float x) { return baseRaw(x) * ${f(1 / NONE_TOP)}; }
+// 화면 값(0..1) ↔ 장면 값: sRGB 원본도 RAW 처럼 장면 스톱으로 하이라이트 · 섀도를 다루려고
+float sceneRaw(float x) { return x <= 0.0 ? 0.0 : 1.0 / (1.0 + pow(${f(SCENE_M)} / x, ${f(SCENE_C)})); }
+float sceneRawInv(float y) {
+  y = clamp(y, 0.0, 0.99995);
+  return y <= 0.0 ? 0.0 : ${f(SCENE_M)} * pow(y / (1.0 - y), ${f(1 / SCENE_C)});
+}
+float dispToScene(float y) { return sceneRawInv(y * ${f(NONE_TOP)}); }
+float sceneToDisp(float x) { return sceneRaw(x) * ${f(1 / NONE_TOP)}; }
 
 // 주변 밝기(중간 회색 기준 스톱) → 더할 노출(스톱). 주변 밝기의 순서가 뒤집히지 않는 기울기만 쓴다
 // top = 주변이 흰색 수준에 얼마나 닿았나(0..1) — 날아간 곳은 덜 눌러 회색 덩어리가 되지 않게

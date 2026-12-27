@@ -18,18 +18,23 @@ import { BLUR_FS, COPY_FS, DOWN4_FS, PICK_FS } from './glsl/util'
 import {
   createProgram,
   ensureTarget,
+  finishProgram,
   freeTarget,
   makeTarget,
   makeTexture,
   probeFloatTargets,
+  programReady,
   setSampler,
   setUniforms,
+  startProgram,
   uploadFloat,
+  type PendingProgram,
   type Program,
   type Target,
 } from './glutil'
-import { buildGuides } from './guides'
+import { buildGuides, type GuideMaps } from './guides'
 import { boxDownscale, u16HalfLut, u16RowsToHalf } from './half'
+import { areaResample, needsProxy, preparedFor, prepareSource, scaled } from './prepare'
 import {
   BLOOM_EDGE,
   CURVE_SIZE,
@@ -41,8 +46,16 @@ import {
   HALATION_SIGMA,
   HISTOGRAM_EDGE,
   HUE_LUT_SIZE,
+  FRAME_TIME_SAMPLES,
+  INTERACTIVE_SETTLE_MS,
+  INTERACTIVE_SLOW_MS,
+  INTERACTIVE_VERY_SLOW_MS,
   PICK_EDGE,
   TILE,
+  UPLOAD_MAX_WAIT_MS,
+  UPLOAD_POLL_MS,
+  UPLOAD_QUIET_MS,
+  UPLOAD_SLICE_MS,
 } from './tuning'
 import { beforeParams, frameUniforms, paramUniforms, variantFor, type Frame, type ParamUniforms, type SourceInfo, type UValue } from './uniforms'
 
@@ -58,6 +71,8 @@ export interface EngineOptions {
   forceNoFloat?: boolean
   /** 내보내기 타일 한 변(기본 2048) */
   tile?: number
+  /** 큰 원본도 한 번에 올린다(시험 · 비교용 — 화면이 멈춘다) */
+  syncUpload?: boolean
 }
 
 /** 편집값 한 벌에 딸린 GL 자료(곡선 표 · 색상 표 · 번짐 판) */
@@ -92,12 +107,39 @@ const newState = (): ParamState => ({
 })
 
 interface Source {
+  /** 지금 그리는 텍스처 — 온 크기가 올라오는 동안은 줄인 대신 판 */
   tex: WebGLTexture
   info: SourceInfo
   hasMips: boolean
   guideA: Target
   guideT: WebGLTexture
   guideH: WebGLTexture
+  /** 길잡이 판(guideT · guideH)이 올라갔는가 */
+  guides: boolean
+  /** 분석용 작은 그림(선형, baseExposure 전). 있으면 작은 읽기는 GPU 를 기다리지 않는다 */
+  small: AnalysisImage | null
+}
+
+/** 뒤에서 나눠 올리는 온 크기 원본 */
+interface Pending {
+  /** 첫 토막에서 만든다 */
+  tex: WebGLTexture | null
+  tw: number
+  th: number
+  /** 다음에 올릴 줄 */
+  row: number
+  rows: number
+  data: Uint16Array
+  channels: 3 | 4
+  lut: Uint16Array
+  buf: Uint16Array
+  guideA: Target | null
+  /** GPU 에 넘긴 앞 토막의 끝 표지 */
+  fence: WebGLSync | null
+  /** 밉 · 잔결 판까지 넘겼다 */
+  done: boolean
+  t0: number
+  longest: number
 }
 
 const abortError = (): Error => {
@@ -111,8 +153,11 @@ const nextTick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 export class GlRenderer implements Renderer {
   readonly canvas: HTMLCanvasElement
   readonly caps: { maxTextureSize: number; floatTargets: boolean; webgl2: boolean }
-  /** 마지막 setImage 가 걸린 시간(ms) — 올리기 · 잔결 판 · 길잡이 판 */
-  readonly timings = { upload: 0, guideA: 0, guides: 0, total: 0 }
+  /**
+   * 마지막 setImage 가 걸린 시간(ms) — 올리기 · 잔결 판 · 길잡이 판 · 합(여기까지 setImage 안에서 멈춘 시간).
+   * full = 온 크기가 다 올라올 때까지(뒤에서, 0 이면 한 번에 올렸다) · slice = 그동안 가장 길었던 한 토막
+   */
+  readonly timings = { upload: 0, guideA: 0, guides: 0, total: 0, full: 0, slice: 0 }
 
   private gl: GL
   private opts: EngineOptions
@@ -123,16 +168,27 @@ export class GlRenderer implements Renderer {
 
   private vao: WebGLVertexArrayObject | null = null
   private mains = new Map<number, Program>()
+  /** 뒤에서 컴파일 중인 변형(미리 만들기) */
+  private brewing = new Map<number, PendingProgram>()
+  private parallel: { COMPLETION_STATUS_KHR: number } | null = null
   private copyProg!: Program
   private downProg!: Program
   private blurProg!: Program
   private pickProg!: Program
   private flatSampler: WebGLSampler | null = null
+  private mipSampler: WebGLSampler | null = null
   private dummy2d: WebGLTexture | null = null
   private dummy3d: WebGLTexture | null = null
 
   private image: DecodedImage | null = null
   private src: Source | null = null
+  private pending: Pending | null = null
+  private pumpTimer: ReturnType<typeof setTimeout> | 0 = 0
+  private readyWaiters: (() => void)[] = []
+  /** 화면 스레드가 GPU 결과를 마지막으로 읽어 간 때 */
+  private lastRead = 0
+  /** 온 크기를 못 올린 그림 — 한 번에 올리는 길로만 */
+  private noDefer: DecodedImage | null = null
   /** 원본 · LUT 이 바뀔 때마다 오른다(딸린 계산 다시 하기) */
   private gen = 0
   private imageGen = 0
@@ -159,6 +215,22 @@ export class GlRenderer implements Renderer {
 
   private raf = 0
   private warmTimer: ReturnType<typeof setTimeout> | 0 = 0
+
+  // 끄는 동안 가볍게
+  private interactive = false
+  /** 제 해상도 한 프레임이 GPU 에서 끝나는 데 걸리는 시간 어림(ms, 최근 몇 프레임의 가운데 값) */
+  private frameMs = 0
+  private frameSamples: number[] = []
+  /** 재는 중인 프레임: 끝 표지 · 넘긴 때 · 그때의 줄임 비율 · 셰이더를 새로 만든 프레임인가(빼고 센다) */
+  private frameFence: { sync: WebGLSync; t: number; k: number; skip: boolean } | null = null
+  private compiled = false
+  private frameTimer: ReturnType<typeof setTimeout> | 0 = 0
+  private settleTimer: ReturnType<typeof setTimeout> | 0 = 0
+  /** 마지막으로 그린 화면의 줄임 비율(1 = 제 해상도) */
+  private drawnScale = 1
+  /** 다음 한 프레임은 끄는 중이어도 제 해상도로(끄다 멈췄을 때) */
+  private settleNext = false
+  private lowTarget: Target | null = null
   private renderedCb: (() => void) | null = null
 
   constructor(canvas: HTMLCanvasElement, gl: GL, opts: EngineOptions) {
@@ -180,8 +252,11 @@ export class GlRenderer implements Renderer {
     caps.floatTargets = !this.opts.forceNoFloat && probeFloatTargets(gl)
     this.floatFull = caps.floatTargets && !!gl.getExtension('EXT_color_buffer_float')
     this.floatLinear = !!gl.getExtension('OES_texture_float_linear')
+    // 있으면 셰이더를 뒤에서 만든다(미리 만들 때 화면이 멈칫하지 않게)
+    this.parallel = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null
     this.vao = gl.createVertexArray()
     this.mains.clear()
+    this.brewing.clear()
     this.copyProg = createProgram(gl, VERTEX, COPY_FS, 'copy')
     this.downProg = createProgram(gl, VERTEX, DOWN4_FS, 'down4')
     this.blurProg = createProgram(gl, VERTEX, BLUR_FS, 'blur')
@@ -192,6 +267,13 @@ export class GlRenderer implements Renderer {
       gl.samplerParameteri(this.flatSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
       gl.samplerParameteri(this.flatSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
       gl.samplerParameteri(this.flatSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    }
+    this.mipSampler = gl.createSampler()
+    if (this.mipSampler) {
+      gl.samplerParameteri(this.mipSampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST)
+      gl.samplerParameteri(this.mipSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.samplerParameteri(this.mipSampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.samplerParameteri(this.mipSampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     }
     this.dummy2d = makeTexture(gl, gl.NEAREST)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
@@ -205,6 +287,7 @@ export class GlRenderer implements Renderer {
     gl.disable(gl.DITHER)
     // 자주 쓰는 변형은 미리 만들어 첫 그리기가 멈칫하지 않게
     this.mainProgram(0)
+    if (this.parallel) this.warm(WARM_VARIANTS)
   }
 
   private onLost = (e: Event): void => {
@@ -212,6 +295,14 @@ export class GlRenderer implements Renderer {
     this.lost = true
     if (this.raf) cancelAnimationFrame(this.raf)
     this.raf = 0
+    this.frameFence = null
+    if (this.frameTimer) clearTimeout(this.frameTimer)
+    this.frameTimer = 0
+    // 올리던 것도 사라졌다
+    this.pending = null
+    if (this.pumpTimer) clearTimeout(this.pumpTimer)
+    this.pumpTimer = 0
+    this.settleReady()
   }
 
   private onRestored = (): void => {
@@ -221,7 +312,8 @@ export class GlRenderer implements Renderer {
     this.src = null
     this.lutTex = null
     this.retiredLuts = []
-    this.readTarget = this.histTarget = this.tileTarget = this.smallTarget = this.pickTarget = null
+    this.readTarget = this.histTarget = this.tileTarget = this.smallTarget = this.pickTarget = this.lowTarget = null
+    this.frameFence = null
     this.screen = newState()
     this.before = newState()
     this.scratch = newState()
@@ -236,20 +328,45 @@ export class GlRenderer implements Renderer {
   private mainProgram(variant: number): Program {
     let p = this.mains.get(variant)
     if (!p) {
-      p = createProgram(this.gl, VERTEX, fragmentSource(variant), `main#${variant}`)
+      // 뒤에서 만들던 것이 있으면 그것을 마무리한다(덜 됐으면 여기서 기다린다)
+      const brew = this.brewing.get(variant)
+      this.brewing.delete(variant)
+      // 뒤에서 이미 다 만든 것을 마무리만 할 때는 「셰이더를 만든 프레임」으로 치지 않는다
+      const waited = !brew || !programReady(this.gl, this.parallel, brew)
+      p = brew ? finishProgram(this.gl, brew) : createProgram(this.gl, VERTEX, fragmentSource(variant), `main#${variant}`)
       this.mains.set(variant, p)
+      if (waited) this.compiled = true
     }
     return p
   }
 
-  /** 한가할 때 자주 쓰는 변형을 하나씩 미리 만든다(슬라이더를 처음 건드릴 때 멈칫하지 않게) */
+  /**
+   * 자주 쓰는 변형을 미리 만든다(슬라이더 · 미리보기를 처음 쓸 때 멈칫하지 않게).
+   * 뒤에서 컴파일할 수 있는 기기는 한꺼번에 걸어만 둔다 — 쓸 때 마무리하고, 화면 스레드는 기다리지 않는다.
+   * 그렇지 못한 기기는 한가할 때 하나씩 만든다
+   */
   private warm(list: number[]): void {
-    if (this.warmTimer || list.length === 0) return
+    if (list.length === 0) return
+    if (this.parallel) {
+      for (const v of list) {
+        if (this.mains.has(v) || this.brewing.has(v)) continue
+        try {
+          this.brewing.set(v, startProgram(this.gl, VERTEX, fragmentSource(v), `main#${v}`))
+        } catch (e) {
+          console.warn('[engine] 셰이더를 미리 만들지 못했다', e)
+        }
+      }
+      return
+    }
+    if (this.warmTimer) return
     this.warmTimer = setTimeout(() => {
       this.warmTimer = 0
       if (this.lost || this.disposed) return
       const [v, ...rest] = list
+      // 미리 만드는 것은 프레임 시간 재기에서 「셰이더를 만든 프레임」으로 치지 않는다
+      const mark = this.compiled
       this.mainProgram(v)
+      this.compiled = mark
       this.warm(rest)
     }, 400)
   }
@@ -273,6 +390,7 @@ export class GlRenderer implements Renderer {
 
   private freeSource(): void {
     const gl = this.gl
+    this.cancelPending()
     const s = this.src
     if (!s) return
     gl.deleteTexture(s.tex)
@@ -292,6 +410,13 @@ export class GlRenderer implements Renderer {
     const fit = Math.min(1, this.caps.maxTextureSize / Math.max(tw, th))
     tw = Math.max(1, Math.floor(tw * fit))
     th = Math.max(1, Math.floor(th * fit))
+    this.timings.full = 0
+    this.timings.slice = 0
+    // 큰 16비트 원본: 줄인 대신 판을 먼저, 온 크기는 뒤에서 나눠 올린다(화면이 멈추지 않게)
+    if (px.type === 'u16' && this.caps.floatTargets && tw === img.width && th === img.height && needsProxy(tw, th) && !this.opts.syncUpload && this.noDefer !== img) {
+      this.uploadDeferred(img, px.data, px.channels, px.linear)
+      return
+    }
     let tex: WebGLTexture | null = null
     let hasMips = false
     // 메모리가 모자라면 반으로 줄여 다시
@@ -314,7 +439,26 @@ export class GlRenderer implements Renderer {
     if (!tex) throw new Error('engine: 원본을 올릴 메모리가 모자라다')
     const t1 = performance.now()
 
-    const info: SourceInfo = {
+    const info = this.sourceInfo(img, linear, tw, th)
+    // 실수 판이 없으면 잔결 판을 8비트에 담는다 — 흰색 수준으로 나눠 넣고 읽을 때 곱한다
+    const encMax = this.caps.floatTargets ? 1 : Math.max(1, info.whiteLevel / 2 ** info.baseExposure)
+    info.guideAScale = encMax
+    const guideA = this.buildGuideA(tex, tw, th, encMax)
+    info.guideAW = guideA.width
+    info.guideAH = guideA.height
+    const t2 = performance.now()
+
+    this.src = { tex, info, hasMips, guideA, guideT: makeTexture(gl, gl.LINEAR), guideH: makeTexture(gl, gl.LINEAR), guides: false, small: null }
+    this.applyGuides(buildGuides(this.readSource(GUIDE_EDGE)))
+    const t3 = performance.now()
+    this.timings.upload = t1 - t0
+    this.timings.guideA = t2 - t1
+    this.timings.guides = t3 - t2
+    this.timings.total = t3 - t0
+  }
+
+  private sourceInfo(img: DecodedImage, linear: boolean, tw: number, th: number): SourceInfo {
+    return {
       width: img.width,
       height: img.height,
       texW: tw,
@@ -327,25 +471,209 @@ export class GlRenderer implements Renderer {
       guideAH: 1,
       air: [1, 1, 1],
     }
-    // 실수 판이 없으면 잔결 판을 8비트에 담는다 — 흰색 수준으로 나눠 넣고 읽을 때 곱한다
-    const encMax = this.caps.floatTargets ? 1 : Math.max(1, info.whiteLevel / 2 ** info.baseExposure)
-    info.guideAScale = encMax
-    const guideA = this.buildGuideA(tex, tw, th, encMax)
+  }
+
+  private applyGuides(g: GuideMaps): void {
+    const gl = this.gl
+    const s = this.src
+    if (!s) return
+    uploadFloat(gl, s.guideT, g.width, g.height, g.tone, this.floatLinear)
+    uploadFloat(gl, s.guideH, g.width, g.height, g.haze, this.floatLinear)
+    s.info.air = g.air
+    s.guides = true
+    this.gen++
+  }
+
+  // ───────── 큰 원본: 대신 판 먼저, 온 크기는 뒤에서 ─────────
+
+  private uploadDeferred(img: DecodedImage, data: Uint16Array, channels: 3 | 4, linear: boolean): void {
+    const gl = this.gl
+    const t0 = performance.now()
+    // 디코드 워커가 붙여 둔 자료가 있으면 그대로, 없으면 여기서 대신 판만 만든다(길잡이는 뒤에)
+    const prep = preparedFor(img) ?? prepareSource(data, channels, linear, img.width, img.height)
+    const pw = prep.width
+    const ph = prep.height
+    const tex = makeTexture(gl, gl.LINEAR_MIPMAP_LINEAR)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(pw, ph))) + 1, gl.RGBA16F, pw, ph)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, pw, ph, gl.RGBA, gl.HALF_FLOAT, prep.half, 0)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    const t1 = performance.now()
+    const info = this.sourceInfo(img, linear, pw, ph)
+    const guideA = this.buildGuideA(tex, pw, ph, 1)
     info.guideAW = guideA.width
     info.guideAH = guideA.height
     const t2 = performance.now()
-
-    this.src = { tex, info, hasMips, guideA, guideT: makeTexture(gl, gl.LINEAR), guideH: makeTexture(gl, gl.LINEAR) }
-    const small = this.readSource(GUIDE_EDGE)
-    const g = buildGuides(small)
-    uploadFloat(gl, this.src.guideT, g.width, g.height, g.tone, this.floatLinear)
-    uploadFloat(gl, this.src.guideH, g.width, g.height, g.haze, this.floatLinear)
-    info.air = g.air
+    this.src = { tex, info, hasMips: true, guideA, guideT: makeTexture(gl, gl.LINEAR), guideH: makeTexture(gl, gl.LINEAR), guides: false, small: prep.small }
+    if (prep.guides && prep.baseExposure === info.baseExposure) this.applyGuides(prep.guides)
     const t3 = performance.now()
     this.timings.upload = t1 - t0
     this.timings.guideA = t2 - t1
     this.timings.guides = t3 - t2
     this.timings.total = t3 - t0
+
+    // 온 크기 텍스처는 뒤에서(한가할 때) 만들어 줄 묶음으로 나눠 채운다
+    const tw = img.width
+    const th = img.height
+    const rows = Math.max(1, Math.min(th, Math.floor((1 << 19) / tw)))
+    this.pending = { tex: null, tw, th, row: 0, rows, data, channels, lut: u16HalfLut(linear), buf: new Uint16Array(tw * rows * 4), guideA: null, fence: null, done: false, t0, longest: 0 }
+    this.schedulePump(UPLOAD_POLL_MS)
+  }
+
+  private schedulePump(delay: number): void {
+    if (this.pumpTimer) return
+    this.pumpTimer = setTimeout(this.pump, delay)
+  }
+
+  /** GPU 에 넘긴 일 뒤에 표지를 세운다 — 기다리지 않고 끝났는지만 물어볼 수 있다 */
+  private fence(p: Pending): void {
+    const gl = this.gl
+    p.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    gl.flush()
+  }
+
+  /**
+   * 뒤에서 한 토막: 길잡이(없을 때) → 줄 묶음 올리기 → 밉 · 잔결 판.
+   * 토막마다 GPU 가 끝낸 것을 확인하고 다음으로 간다(밀린 일이 쌓이면 화면 스레드가 대신 기다리게 된다)
+   */
+  private pump = (): void => {
+    this.pumpTimer = 0
+    const p = this.pending
+    const s = this.src
+    if (!p || !s || this.lost || this.disposed) return
+    const gl = this.gl
+    const t = performance.now()
+    if (p.fence) {
+      const st = gl.clientWaitSync(p.fence, 0, 0)
+      if (st === gl.TIMEOUT_EXPIRED) {
+        this.schedulePump(UPLOAD_POLL_MS)
+        return
+      }
+      gl.deleteSync(p.fence)
+      p.fence = null
+      if (st === gl.WAIT_FAILED || p.done) {
+        this.finishPending(st !== gl.WAIT_FAILED)
+        return
+      }
+    }
+    // GPU 가 오래 붙잡히는 일은 읽기가 뜸할 때만 맡긴다(누가 다 올라오기를 기다리면 바로)
+    const heavy = s.guides || !s.small ? p.row === 0 || p.row >= p.th : false
+    if (heavy && this.readyWaiters.length === 0 && t - this.lastRead < UPLOAD_QUIET_MS && t - p.t0 < UPLOAD_MAX_WAIT_MS) {
+      this.schedulePump(UPLOAD_QUIET_MS / 2)
+      return
+    }
+    if (!s.guides && s.small) {
+      this.applyGuides(buildGuides(scaled(s.small, 2 ** s.info.baseExposure)))
+      this.requestRender()
+    } else if (p.row < p.th) {
+      if (!p.tex) {
+        p.tex = makeTexture(gl, gl.LINEAR_MIPMAP_LINEAR)
+        gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(p.tw, p.th))) + 1, gl.RGBA16F, p.tw, p.th)
+      }
+      gl.bindTexture(gl.TEXTURE_2D, p.tex)
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+      do {
+        const n = Math.min(p.rows, p.th - p.row)
+        u16RowsToHalf(p.data, p.channels, p.tw, p.row, n, p.lut, p.buf)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, p.row, p.tw, n, gl.RGBA, gl.HALF_FLOAT, p.buf, 0)
+        p.row += n
+      } while (p.row < p.th && performance.now() - t < UPLOAD_SLICE_MS)
+      this.fence(p)
+    } else if (p.tex) {
+      gl.bindTexture(gl.TEXTURE_2D, p.tex)
+      gl.generateMipmap(gl.TEXTURE_2D)
+      p.guideA = this.buildGuideA(p.tex, p.tw, p.th, 1)
+      p.done = true
+      this.fence(p)
+    }
+    p.longest = Math.max(p.longest, performance.now() - t)
+    this.schedulePump(p.fence ? UPLOAD_POLL_MS : 0)
+  }
+
+  private finishPending(ok: boolean): void {
+    const gl = this.gl
+    const p = this.pending
+    const s = this.src
+    if (!p || !s) return
+    this.pending = null
+    if (p.fence) gl.deleteSync(p.fence)
+    p.buf = new Uint16Array(0)
+    // GPU 가 끝낸 뒤라 오류를 물어도 기다리지 않는다
+    const err = ok ? gl.getError() : gl.OUT_OF_MEMORY
+    if (err === gl.OUT_OF_MEMORY && !gl.isContextLost()) {
+      // 온 크기가 안 들어간다 — 버리고 예전 길(반으로 줄여 한 번에)로
+      gl.deleteTexture(p.tex)
+      freeTarget(gl, p.guideA)
+      const img = this.image
+      if (img) {
+        this.noDefer = img
+        this.freeSource()
+        this.gen++
+        try {
+          this.uploadImage(img)
+        } catch (e) {
+          console.warn('[engine] 원본을 올리지 못했다', e)
+        }
+      }
+    } else if (p.tex && p.guideA) {
+      gl.deleteTexture(s.tex)
+      freeTarget(gl, s.guideA)
+      s.tex = p.tex
+      s.guideA = p.guideA
+      s.info.texW = p.tw
+      s.info.texH = p.th
+      s.info.guideAW = s.guideA.width
+      s.info.guideAH = s.guideA.height
+      this.gen++
+      this.timings.full = performance.now() - p.t0
+      this.timings.slice = p.longest
+    }
+    this.settleReady()
+    this.requestRender()
+  }
+
+  private cancelPending(): void {
+    const gl = this.gl
+    const p = this.pending
+    if (this.pumpTimer) clearTimeout(this.pumpTimer)
+    this.pumpTimer = 0
+    if (!p) return
+    this.pending = null
+    gl.deleteTexture(p.tex)
+    freeTarget(gl, p.guideA)
+    if (p.fence) gl.deleteSync(p.fence)
+    this.settleReady()
+  }
+
+  private settleReady(): void {
+    const list = this.readyWaiters
+    this.readyWaiters = []
+    for (const f of list) f()
+  }
+
+  /** 온 크기 원본이 다 올라왔는가(큰 RAW 는 setImage 뒤 잠깐 줄인 판으로 그린다) */
+  sourceReady(): boolean {
+    return !this.pending
+  }
+
+  /** 온 크기 원본이 다 올라오면(또는 그림이 바뀌면) 풀린다 */
+  whenReady(): Promise<void> {
+    if (!this.pending) return Promise.resolve()
+    return new Promise((resolve) => {
+      this.readyWaiters.push(resolve)
+      // 기다리는 이가 생겼으니 뜸해지기를 기다리지 않는다
+      if (this.pumpTimer && !this.pending?.fence) {
+        clearTimeout(this.pumpTimer)
+        this.pumpTimer = 0
+        this.schedulePump(0)
+      }
+    })
   }
 
   private uploadPixels(img: DecodedImage, tw: number, th: number): { tex: WebGLTexture; hasMips: boolean } {
@@ -446,6 +774,8 @@ export class GlRenderer implements Renderer {
     const w = Math.max(1, Math.round(info.width * k))
     const h = Math.max(1, Math.round(info.height * k))
     const base = 2 ** info.baseExposure
+    // 작은 그림이 있으면 거기서(화면 스레드가 GPU 를 기다리지 않는다)
+    if (s.small && w <= s.small.width && h <= s.small.height) return scaled(areaResample(s.small, w, h), base)
     const float = this.caps.floatTargets
     const format = float ? (this.floatFull ? gl.RGBA32F : gl.RGBA16F) : gl.RGBA8
     const t = (this.smallTarget = ensureTarget(gl, this.smallTarget, w, h, format, gl.NEAREST))
@@ -487,6 +817,7 @@ export class GlRenderer implements Renderer {
       }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.lastRead = performance.now()
     return { width: w, height: h, data }
   }
 
@@ -572,7 +903,7 @@ export class GlRenderer implements Renderer {
     const gl = this.gl
     const s = this.src as Source
     if (st.pu && st.params === p && st.overlay === overlay && st.gen === this.gen) return st.pu
-    const pu = paramUniforms(p, s.info, { overlayId: overlay, hasLut: !!this.lutTex, lutSize: this.lut?.size })
+    const pu = paramUniforms(p, s.info, { overlayId: overlay, hasLut: !!this.lutTex, lutSize: this.lut?.size, noGuides: !s.guides })
     if (pu.curve && pu.curveKey !== st.curveKey) {
       if (!st.curveTex) st.curveTex = makeTexture(gl, gl.LINEAR)
       uploadFloat(gl, st.curveTex, CURVE_SIZE, 1, pu.curve, false)
@@ -626,8 +957,14 @@ export class GlRenderer implements Renderer {
     setSampler(gl, prog, 'uHueLut', 5, gl.TEXTURE_2D, st.hueTex ?? this.dummy2d)
     setSampler(gl, prog, 'uLut3d', 6, gl.TEXTURE_3D, this.lutTex ?? this.dummy3d)
     setSampler(gl, prog, 'uBloom', 7, gl.TEXTURE_2D, st.bloomA?.tex ?? this.dummy2d)
+    if ((variant & V_DETAIL) !== 0) {
+      // 밉이 없는 원본(실수 판 없는 기기의 16비트)은 밉 샘플러로 읽으면 비어 나온다
+      setSampler(gl, prog, 'uSrcMip', 8, gl.TEXTURE_2D, s.tex)
+      gl.bindSampler(8, s.hasMips ? this.mipSampler : this.flatSampler)
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     gl.bindSampler(0, null)
+    gl.bindSampler(8, null)
   }
 
   /** 번짐 판: 결과 전체를 작게 그려 밝은 곳만 뽑고 두 번 흐린다 */
@@ -653,6 +990,65 @@ export class GlRenderer implements Renderer {
 
   // ───────── 화면 ─────────
 
+  /**
+   * 끄는 중임을 알린다. 최근 프레임이 느릴 때만 그동안 낮은 해상도로 그린다 — 놓으면 제 해상도로 다시
+   */
+  setInteractive(on: boolean): void {
+    if (this.interactive === on) return
+    this.interactive = on
+    if (!on && this.drawnScale < 1) this.requestRender()
+  }
+
+  /** 지금 화면을 그릴 줄임 비율: 끄는 중이고 제 해상도 프레임이 느릴 때만 1 보다 작다 */
+  private viewScale(): number {
+    if (!this.interactive || this.settleNext) return 1
+    if (this.frameMs > INTERACTIVE_VERY_SLOW_MS) return 1 / 3
+    if (this.frameMs > INTERACTIVE_SLOW_MS) return 0.5
+    return 1
+  }
+
+  /** 시험 · 진단용: 끄는 중인가 · 마지막 화면의 줄임 비율 · 제 해상도 프레임 시간 어림 */
+  interactiveState(): { on: boolean; scale: number; frameMs: number } {
+    return { on: this.interactive, scale: this.drawnScale, frameMs: this.frameMs }
+  }
+
+  /** 그린 프레임이 GPU 에서 끝나는 때를 잰다(기다리지 않고 틈틈이 묻는다) */
+  private watchFrame(k: number): void {
+    const gl = this.gl
+    if (this.frameFence) {
+      // 한 번에 한 프레임만 잰다. 재던 것이 셰이더를 만든 프레임(버릴 값)이면 새 프레임으로 바꾼다
+      if (!this.frameFence.skip) return
+      gl.deleteSync(this.frameFence.sync)
+      this.frameFence = null
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (!sync) return
+    gl.flush()
+    this.frameFence = { sync, t: performance.now(), k, skip: this.compiled }
+    this.compiled = false
+    if (!this.frameTimer) this.frameTimer = setTimeout(this.pollFrame, 4)
+  }
+
+  private pollFrame = (): void => {
+    this.frameTimer = 0
+    const f = this.frameFence
+    if (!f || this.lost || this.disposed) return
+    const gl = this.gl
+    const st = gl.clientWaitSync(f.sync, 0, 0)
+    if (st === gl.TIMEOUT_EXPIRED) {
+      this.frameTimer = setTimeout(this.pollFrame, 4)
+      return
+    }
+    gl.deleteSync(f.sync)
+    this.frameFence = null
+    if (f.skip) return
+    // 줄여 그린 프레임은 화소 수만큼 되돌려 제 해상도 시간으로 어림한다
+    this.frameSamples.push((performance.now() - f.t) / (f.k * f.k))
+    if (this.frameSamples.length > FRAME_TIME_SAMPLES) this.frameSamples.shift()
+    const sorted = this.frameSamples.slice().sort((a, b) => a - b)
+    this.frameMs = sorted[sorted.length >> 1]
+  }
+
   /** 지금 바로 화면에 그린다 */
   renderNow(): void {
     if (this.lost || this.disposed) return
@@ -665,19 +1061,30 @@ export class GlRenderer implements Renderer {
       this.canvas.width = cw
       this.canvas.height = ch
     }
+    if (this.settleTimer) clearTimeout(this.settleTimer)
+    this.settleTimer = 0
     const p = this.params
     if (this.src && p) {
       const s = this.src
+      // 끄는 동안 느린 기기는 작은 판에 그려 늘린다
+      const k = this.viewScale()
+      this.settleNext = false
+      const tw = k < 1 ? Math.max(1, Math.ceil(cw * k)) : cw
+      const th = k < 1 ? Math.max(1, Math.ceil(ch * k)) : ch
+      const kx = tw / cw
+      const ky = th / ch
       const out = outputSize(p.geometry, s.info.width, s.info.height)
+      const outW = out.width * v.scale * kx
+      const outH = out.height * v.scale * ky
       const fr: Frame = {
-        targetW: cw,
-        targetH: ch,
+        targetW: tw,
+        targetH: th,
         // 정수로 맞춰야 100% 에서 화소가 섞이지 않는다
-        originX: Math.round(v.cx * out.width * v.scale - cw / 2),
-        originY: Math.round(v.cy * out.height * v.scale - ch / 2),
-        outW: out.width * v.scale,
-        outH: out.height * v.scale,
-        scale: v.scale,
+        originX: Math.round(v.cx * outW - tw / 2),
+        originY: Math.round(v.cy * outH - th / 2),
+        outW,
+        outH,
+        scale: v.scale * Math.min(kx, ky),
         flipY: true,
         premul: true,
         outMode: 0,
@@ -699,30 +1106,53 @@ export class GlRenderer implements Renderer {
         this.prepare(this.screen, p, f.maskOverlay)
         this.bloom(this.screen, p, BLOOM_EDGE)
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      let fbo: WebGLFramebuffer | null = null
+      if (k < 1) {
+        this.lowTarget = ensureTarget(gl, this.lowTarget, tw, th, gl.RGBA8)
+        fbo = this.lowTarget.fbo
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
       gl.disable(gl.SCISSOR_TEST)
-      gl.viewport(0, 0, cw, ch)
+      gl.viewport(0, 0, tw, th)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
       if (split !== null && bp) {
-        const sx = Math.max(0, Math.min(cw, Math.round(split * cw)))
+        const sx = Math.max(0, Math.min(tw, Math.round(split * tw)))
         gl.enable(gl.SCISSOR_TEST)
-        gl.scissor(0, 0, sx, ch)
-        this.draw(this.before, bp, fr, null, f.clipWarn)
-        gl.scissor(sx, 0, cw - sx, ch)
-        this.draw(this.screen, p, fr, null, f.clipWarn)
+        gl.scissor(0, 0, sx, th)
+        this.draw(this.before, bp, fr, fbo, f.clipWarn)
+        gl.scissor(sx, 0, tw - sx, th)
+        this.draw(this.screen, p, fr, fbo, f.clipWarn)
         gl.disable(gl.SCISSOR_TEST)
       } else if (f.before && bp) {
-        this.draw(this.before, bp, fr, null, f.clipWarn)
+        this.draw(this.before, bp, fr, fbo, f.clipWarn)
       } else {
-        this.draw(this.screen, p, fr, null, f.clipWarn)
+        this.draw(this.screen, p, fr, fbo, f.clipWarn)
       }
+      if (fbo) {
+        // 작은 판 → 화면(늘려 옮기기)
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo)
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+        gl.blitFramebuffer(0, 0, tw, th, 0, 0, cw, ch, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+        // 끄다 멈추면 제 해상도로 다시
+        this.settleTimer = setTimeout(() => {
+          this.settleTimer = 0
+          if (this.drawnScale < 1) {
+            this.settleNext = true
+            this.requestRender()
+          }
+        }, INTERACTIVE_SETTLE_MS)
+      }
+      this.drawnScale = k
+      this.watchFrame(Math.min(kx, ky))
     } else {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       gl.disable(gl.SCISSOR_TEST)
       gl.viewport(0, 0, cw, ch)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT)
+      this.drawnScale = 1
     }
     this.renderedCb?.()
   }
@@ -733,6 +1163,9 @@ export class GlRenderer implements Renderer {
     const gl = this.gl
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
+    // 다 그렸으니 재던 프레임 시간도 바로 적는다
+    if (this.frameTimer) clearTimeout(this.frameTimer)
+    this.pollFrame()
   }
 
   // ───────── 읽기 ─────────
@@ -758,6 +1191,7 @@ export class GlRenderer implements Renderer {
     const data = new Uint8ClampedArray(w * h * 4)
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.lastRead = performance.now()
     return { target: t, data, width: w, height: h }
   }
 
@@ -802,6 +1236,13 @@ export class GlRenderer implements Renderer {
 
   async renderFull(p: ResolvedParams, opts: ExportRenderOptions = {}): Promise<HTMLCanvasElement | OffscreenCanvas> {
     if (!this.ready()) throw new Error('engine: 그림이 없다')
+    if (this.pending) {
+      // 온 크기가 올라올 때까지 기다린다
+      const asked = this.imageGen
+      await this.whenReady()
+      if (opts.signal?.aborted) throw abortError()
+      if (!this.ready() || this.imageGen !== asked) throw new Error('engine: 내보내는 동안 그림이 바뀌었다')
+    }
     const gl = this.gl
     const s = this.src as Source
     const gen = this.imageGen
@@ -884,6 +1325,7 @@ export class GlRenderer implements Renderer {
       rgb = [(buf[0] / 255) ** 2 * encMax, (buf[1] / 255) ** 2 * encMax, (buf[2] / 255) ** 2 * encMax]
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    this.lastRead = performance.now()
     return rgb
   }
 
@@ -894,6 +1336,12 @@ export class GlRenderer implements Renderer {
     this.raf = 0
     if (this.warmTimer) clearTimeout(this.warmTimer)
     this.warmTimer = 0
+    if (this.pumpTimer) clearTimeout(this.pumpTimer)
+    this.pumpTimer = 0
+    if (this.frameTimer) clearTimeout(this.frameTimer)
+    this.frameTimer = 0
+    if (this.settleTimer) clearTimeout(this.settleTimer)
+    this.settleTimer = 0
     this.renderedCb = null
     this.canvas.removeEventListener('webglcontextlost', this.onLost)
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored)
@@ -901,16 +1349,20 @@ export class GlRenderer implements Renderer {
       const gl = this.gl
       this.freeSource()
       for (const st of [this.screen, this.before, this.scratch]) this.freeState(st)
-      for (const t of [this.readTarget, this.histTarget, this.tileTarget, this.smallTarget, this.pickTarget]) freeTarget(gl, t)
+      for (const t of [this.readTarget, this.histTarget, this.tileTarget, this.smallTarget, this.pickTarget, this.lowTarget]) freeTarget(gl, t)
+      if (this.frameFence) gl.deleteSync(this.frameFence.sync)
       for (const t of this.retiredLuts) gl.deleteTexture(t)
       gl.deleteTexture(this.lutTex)
       gl.deleteSampler(this.flatSampler)
+      gl.deleteSampler(this.mipSampler)
       gl.deleteTexture(this.dummy2d)
       gl.deleteTexture(this.dummy3d)
-      for (const p of [...this.mains.values(), this.copyProg, this.downProg, this.blurProg, this.pickProg]) gl.deleteProgram(p.prog)
+      for (const p of [...this.mains.values(), ...this.brewing.values(), this.copyProg, this.downProg, this.blurProg, this.pickProg]) gl.deleteProgram(p.prog)
       gl.deleteVertexArray(this.vao)
     }
     this.image = null
     this.src = null
+    this.pending = null
+    this.settleReady()
   }
 }

@@ -1,0 +1,432 @@
+/* 내보내기 창 + 대화창 안 입력 줄(프리셋 창과 같이 쓴다). 토큰만 쓴다 */
+
+/* ───────── 입력 줄 ───────── */
+
+.xf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.xf-label {
+  flex: none;
+  width: 68px;
+  color: var(--fg-dim);
+  font-size: var(--fs-m);
+}
+
+.xf-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.xf-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--ctl-h);
+  color: var(--fg);
+  font-size: var(--fs-m);
+  cursor: pointer;
+}
+
+.xf-check input {
+  flex: none;
+  width: var(--icon);
+  height: var(--icon);
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.xf-check:has(input:disabled) {
+  color: var(--fg-faint);
+  cursor: default;
+}
+
+.xf-num {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.xf-num .field {
+  flex: none;
+  width: 76px;
+  text-align: right;
+}
+
+.xf-unit {
+  color: var(--fg-faint);
+  font-size: var(--fs-s);
+}
+
+.xf-note {
+  color: var(--fg-faint);
+  font-size: var(--fs-s);
+}
+
+.xf-note[data-kind='warn'] {
+  color: var(--accent);
+}
+
+.xf-note[data-kind='error'] {
+  color: var(--danger);
+}
+
+/* 창 안 알림(아래 단추 줄 왼쪽) */
+.xf-notice {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin-right: var(--sp-2);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+
+.xf-notice[data-kind='ok'] {
+  color: var(--ok);
+}
+
+.xf-notice[data-kind='error'] {
+  color: var(--danger);
+}
+
+.xf-notice-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ───────── 내보내기 ───────── */
+
+.xp {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+
+.xp-side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.xp-preview {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-view);
+  color: var(--fg-faint);
+  font-size: var(--fs-s);
+}
+
+.xp-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.xp-preview[data-pending] img {
+  opacity: 0.5;
+}
+
+.xp-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-s);
+}
+
+.xp-facts dt {
+  color: var(--fg-faint);
+}
+
+.xp-facts dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xp-facts dd[data-strong] {
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
+}
+
+.xp-facts dd[data-pending] {
+  color: var(--fg-faint);
+}
+
+.xp-facts dd[data-wrap] {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.xp-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.xp-main:disabled {
+  opacity: 0.5;
+}
+
+.xp-title {
+  margin: var(--sp-2) 0 0;
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
+}
+
+.xp-title:first-child {
+  margin-top: 0;
+}
+
+.xp-sub {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0 0;
+}
+
+/* 자주 쓰는 값 */
+.xp-favs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.xp-fav {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: var(--bg-control);
+}
+
+.xp-fav[data-current] {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.xp-fav-pick {
+  min-width: 0;
+  height: calc(var(--ctl-h) - 4px);
+  padding: 0 var(--sp-1) 0 var(--sp-2);
+  overflow: hidden;
+  border-radius: var(--r-2);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xp-fav-pick:hover,
+.xp-fav[data-current] .xp-fav-pick {
+  color: var(--fg);
+}
+
+.xp-fav-del {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--ctl-h) - 6px);
+  height: calc(var(--ctl-h) - 4px);
+  border-radius: var(--r-2);
+  color: var(--fg-faint);
+}
+
+.xp-fav-del:hover {
+  color: var(--danger);
+}
+
+.xp-fav-del .icon {
+  width: var(--thumb);
+  height: var(--thumb);
+}
+
+.xp-fav-new {
+  display: flex;
+  flex: 1 1 100%;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+}
+
+.xp-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.xp-color {
+  flex: none;
+  width: calc(var(--ctl-h) + var(--sp-2));
+  height: var(--ctl-h);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: none;
+  cursor: pointer;
+}
+
+.xp-swatch {
+  flex: none;
+  width: var(--ctl-h);
+  height: var(--ctl-h);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+}
+
+.xp-swatch[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* 진행 */
+.xp-run {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+  margin-right: var(--sp-2);
+}
+
+.xp-run-text {
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xp-bar {
+  width: 100%;
+  height: var(--track-band);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--bg-control);
+  appearance: none;
+}
+
+.xp-bar::-webkit-progress-bar {
+  background: var(--bg-control);
+}
+
+.xp-bar::-webkit-progress-value {
+  background: var(--accent);
+  transition: width var(--dur) var(--ease);
+}
+
+.xp-bar::-moz-progress-bar {
+  background: var(--accent);
+}
+
+/* 좁은 화면: 결과 크기를 아래 줄에 늘 보여 준다 */
+.xp-foot-size {
+  display: none;
+  flex: 1;
+  align-self: center;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 결과 */
+.xp-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.xp-result-head {
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
+}
+
+.xp-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xp-result-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-2);
+  background: var(--bg-control);
+  font-size: var(--fs-s);
+}
+
+.xp-result-item strong {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-m);
+  font-weight: var(--fw-regular);
+}
+
+.xp-result-item[data-kind='failed'] span {
+  color: var(--danger);
+}
+
+.xp-result-item[data-kind='saved'] span {
+  color: var(--fg-faint);
+}
+
+@media (max-width: 760px) {
+  .xp {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-3);
+  }
+
+  .xp-side {
+    position: static;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .xp-preview {
+    flex: none;
+    width: 104px;
+  }
+
+  .xp-facts {
+    flex: 1;
+  }
+
+  .xf-label {
+    width: 60px;
+  }
+
+  .xp-foot-size {
+    display: block;
+  }
+}

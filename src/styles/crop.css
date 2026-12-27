@@ -1,0 +1,268 @@
+/* 자르기: 보기 창 틀 + 패널 */
+
+.crop {
+  --crop-line: color-mix(in srgb, var(--fg) 42%, transparent);
+  --crop-edge: color-mix(in srgb, var(--bg-view) 55%, transparent);
+  position: absolute;
+  inset: 0;
+  /* 틀 밖 = 기울이기. 돌리는 화살표 커서(그림이라 토큰을 못 쓴다) */
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 15A8.5 8.5 0 0 1 19.5 15M4 9.5V15h5.5M20 9.5V15h-5.5' stroke='black' stroke-width='4'/%3E%3Cpath d='M4.5 15A8.5 8.5 0 0 1 19.5 15M4 9.5V15h5.5M20 9.5V15h-5.5' stroke='white' stroke-width='1.8'/%3E%3C/svg%3E")
+      12 12,
+    crosshair;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.crop[data-space],
+.crop[data-space] * {
+  cursor: grab;
+}
+
+.crop[data-mode='pan'],
+.crop[data-mode='pan'] * {
+  cursor: grabbing;
+}
+
+.crop-shade {
+  position: absolute;
+  inset: 0;
+  display: block;
+  fill: var(--bg-veil);
+  pointer-events: none;
+}
+
+.crop-box {
+  position: absolute;
+  outline: 1px solid var(--fg);
+  box-shadow: 0 0 0 2px var(--crop-edge);
+  cursor: move;
+}
+
+/* 삼등분선 */
+.crop-grid {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(to right, var(--crop-line) 1px, transparent 1px), linear-gradient(to bottom, var(--crop-line) 1px, transparent 1px);
+  background-size:
+    calc(100% / 3) 100%,
+    100% calc(100% / 3);
+  pointer-events: none;
+}
+
+/* 기울이는 동안은 촘촘하게 */
+.crop[data-mode='rotate'] .crop-grid {
+  background-size:
+    calc(100% / 9) 100%,
+    100% calc(100% / 9);
+}
+
+/* 손잡이: 잡는 자리는 44px, 보이는 표시는 ::before. --ix · --iy = 틀 안쪽으로 들어온 몫, --ox · --oy = 밖으로 나간 몫 */
+.crop-handle {
+  position: absolute;
+  width: calc(var(--ix) + var(--ox));
+  height: calc(var(--iy) + var(--oy));
+}
+
+.crop-handle::before {
+  position: absolute;
+  filter: drop-shadow(0 0 1px var(--bg-view));
+  content: '';
+}
+
+.crop-handle[data-zone='nw'],
+.crop-handle[data-zone='n'],
+.crop-handle[data-zone='ne'] {
+  top: calc(-1 * var(--oy));
+}
+
+.crop-handle[data-zone='sw'],
+.crop-handle[data-zone='s'],
+.crop-handle[data-zone='se'] {
+  bottom: calc(-1 * var(--oy));
+}
+
+.crop-handle[data-zone='nw'],
+.crop-handle[data-zone='w'],
+.crop-handle[data-zone='sw'] {
+  left: calc(-1 * var(--ox));
+}
+
+.crop-handle[data-zone='ne'],
+.crop-handle[data-zone='e'],
+.crop-handle[data-zone='se'] {
+  right: calc(-1 * var(--ox));
+}
+
+.crop-handle[data-zone='n'],
+.crop-handle[data-zone='s'] {
+  right: var(--ix);
+  left: var(--ix);
+  width: auto;
+  cursor: ns-resize;
+}
+
+.crop-handle[data-zone='e'],
+.crop-handle[data-zone='w'] {
+  top: var(--iy);
+  bottom: var(--iy);
+  height: auto;
+  cursor: ew-resize;
+}
+
+.crop-handle[data-zone='nw'],
+.crop-handle[data-zone='se'] {
+  cursor: nwse-resize;
+}
+
+.crop-handle[data-zone='ne'],
+.crop-handle[data-zone='sw'] {
+  cursor: nesw-resize;
+}
+
+/* 귀 표시: ㄱ 자 */
+.crop-handle[data-zone='nw']::before,
+.crop-handle[data-zone='ne']::before,
+.crop-handle[data-zone='sw']::before,
+.crop-handle[data-zone='se']::before {
+  width: var(--mx);
+  height: var(--my);
+  border: 0 solid var(--fg);
+}
+
+.crop-handle[data-zone='nw']::before {
+  top: calc(var(--oy) - 3px);
+  left: calc(var(--ox) - 3px);
+  border-width: 3px 0 0 3px;
+}
+
+.crop-handle[data-zone='ne']::before {
+  top: calc(var(--oy) - 3px);
+  right: calc(var(--ox) - 3px);
+  border-width: 3px 3px 0 0;
+}
+
+.crop-handle[data-zone='sw']::before {
+  bottom: calc(var(--oy) - 3px);
+  left: calc(var(--ox) - 3px);
+  border-width: 0 0 3px 3px;
+}
+
+.crop-handle[data-zone='se']::before {
+  right: calc(var(--ox) - 3px);
+  bottom: calc(var(--oy) - 3px);
+  border-width: 0 3px 3px 0;
+}
+
+/* 변 표시: 짧은 막대 */
+.crop-handle[data-zone='n']::before,
+.crop-handle[data-zone='s']::before {
+  left: calc(50% - var(--mx) / 2);
+  width: var(--mx);
+  height: 3px;
+  background: var(--fg);
+}
+
+.crop-handle[data-zone='n']::before {
+  top: calc(var(--oy) - 3px);
+}
+
+.crop-handle[data-zone='s']::before {
+  bottom: calc(var(--oy) - 3px);
+}
+
+.crop-handle[data-zone='e']::before,
+.crop-handle[data-zone='w']::before {
+  top: calc(50% - var(--my) / 2);
+  width: 3px;
+  height: var(--my);
+  background: var(--fg);
+}
+
+.crop-handle[data-zone='w']::before {
+  left: calc(var(--ox) - 3px);
+}
+
+.crop-handle[data-zone='e']::before {
+  right: calc(var(--ox) - 3px);
+}
+
+.crop-box[data-small] .crop-handle[data-zone='n']::before,
+.crop-box[data-small] .crop-handle[data-zone='s']::before,
+.crop-box[data-small] .crop-handle[data-zone='e']::before,
+.crop-box[data-small] .crop-handle[data-zone='w']::before {
+  display: none;
+}
+
+.crop-chip {
+  transform: translateX(-50%);
+}
+
+/* ───────── 패널 ───────── */
+
+.crop-size {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: var(--row-h);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+
+.crop-size-value {
+  color: var(--fg);
+  font-size: var(--fs-m);
+  font-weight: var(--fw-strong);
+}
+
+.crop-ratios {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-1);
+}
+
+.crop-ratios .choice {
+  padding: 0 var(--sp-1);
+}
+
+.crop-custom {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--fg-dim);
+  font-size: var(--fs-s);
+}
+
+.crop-custom-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.crop-custom .field {
+  flex: none;
+  width: 60px;
+  text-align: center;
+}
+
+.crop-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* 좁은 화면에서 패널을 내리지 않아도 적용 · 취소가 보이게 아래에 붙인다 */
+.crop-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3));
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  background: var(--bg-panel);
+}
+
+.crop-actions-gap {
+  flex: 1;
+}

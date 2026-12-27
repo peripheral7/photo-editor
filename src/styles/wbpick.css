@@ -1,0 +1,52 @@
+/* 흰색 고르기: 십자 커서 + 돋보기 */
+
+.wb-pick {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.wb-pick:focus-visible {
+  box-shadow: none;
+}
+
+.wb-pick[data-outside] {
+  cursor: not-allowed;
+}
+
+.wb-loupe {
+  position: absolute;
+  z-index: var(--z-hud);
+  width: 98px;
+  height: 98px;
+  overflow: hidden;
+  border: 1px solid var(--fg);
+  border-radius: var(--r-2);
+  background: var(--bg-view);
+  pointer-events: none;
+}
+
+.wb-loupe[hidden] {
+  display: none;
+}
+
+.wb-loupe canvas {
+  display: block;
+  width: 96px;
+  height: 96px;
+}
+
+/* 고를 자리 */
+.wb-loupe::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border: 1px solid var(--fg);
+  outline: 1px solid var(--bg-view);
+  content: '';
+}

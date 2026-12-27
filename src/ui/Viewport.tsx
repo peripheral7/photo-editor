@@ -120,14 +120,17 @@ export function Viewport() {
   const disabled = doc?.disabled
   const linearSource = doc?.linearSource
   const lutId = params?.lut.id ?? null
+  const dirty = doc?.dirty ?? false
 
   // 편집값 → 렌더러
   useEffect(() => {
     const r = runtime.renderer
     if (!r || !ready || !r.hasImage()) return
     r.setParams(editor().resolved())
+    // 끄는 동안 가볍게
+    r.setInteractive?.(dirty)
     drawRef.current()
-  }, [ready, imageRev, params, disabled, linearSource, tool, luts])
+  }, [ready, imageRev, params, disabled, linearSource, tool, luts, dirty])
 
   useEffect(() => {
     const r = runtime.renderer

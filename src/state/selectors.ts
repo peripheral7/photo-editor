@@ -41,6 +41,25 @@ export const useChanged = (paths: string[]): boolean =>
     return paths.some((path) => JSON.stringify(getAt(d.params, path)) !== JSON.stringify(getAt(base, path)))
   })
 
+// 처음 값 기억(문서 성격이 같으면 다시 계산 안 함)
+let baseMemo: { kind: Doc['kind']; linear: boolean; meta: Doc['meta']; base: EditParams } | null = null
+
+/** 그 문서의 처음 편집값(RAW 는 세부가 0 이 아님) */
+export function docBase(doc: Doc | null): EditParams {
+  if (!doc) return baseParams(null)
+  if (baseMemo && baseMemo.kind === doc.kind && baseMemo.linear === doc.linearSource && baseMemo.meta === doc.meta) return baseMemo.base
+  baseMemo = { kind: doc.kind, linear: doc.linearSource, meta: doc.meta, base: baseParams(doc) }
+  return baseMemo.base
+}
+
+/** 그 경로의 처음 값. 경로가 없으면 fallback */
+export function useBaseValue(path: string, fallback: number): number {
+  return useEditor((s) => {
+    const v = getAt(docBase(s.docs.find((d) => d.id === s.currentId) ?? null), path)
+    return typeof v === 'number' ? v : fallback
+  })
+}
+
 /** 구역이 켜져 있는가(눈 단추) */
 export const useEnabled = (paths: string[]): boolean =>
   useEditor((s) => {

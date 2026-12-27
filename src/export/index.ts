@@ -1,0 +1,12 @@
+// 내보내기 들머리: 설정 · 크기 계산 · 이름 · EXIF · 그리기 · 저장 · 편집값/프리셋 파일
+export * from './settings'
+export { planSize, planRender, engineSize, megapixels, DETAIL_MIN_SCALE, AREA_MAX, type SizePlan, type RenderPlan, type SizeSettings } from './size'
+export { baseName, exportName, numbered, uniqueName } from './name'
+export { buildExif, patchExif, exifFor, insertExif, hasExifFields, app1Segment, app1Offset, type ExifFields } from './exif'
+export { supportedFormats, encodeCanvas, attachExif, EncodeError, type AnyCanvas } from './encode'
+export { renderOne, isAbort, type RenderOneOptions, type RenderOneResult } from './render'
+export { renderDraft, estimateDraft, planStrips, scaleBytes, EXACT_PIXELS, PREVIEW_EDGE, type Draft, type Estimate, type StripPlan } from './estimate'
+export { runExport, type ExportJob, type ExportProgress, type ExportResult, type ExportStage, type SavedFile, type FailedFile } from './run'
+export { canPickDirectory, pickDirectory, writeToDirectory, downloadBlob, downloadText, pickTextFile } from './save'
+export { editFile, presetFile, toJson, parseSettingsFile, uniquePresetName, SettingsFileError, type SettingsFile, type PresetEntry, type EditFile, type PresetFile } from './sidecar'
+export { replaceEdit, importPresets } from './apply'

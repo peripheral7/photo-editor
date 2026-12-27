@@ -67,7 +67,10 @@ describe.skipIf(!hasBrowser)('engine (헤드리스 Chromium)', () => {
     expect(r.sharpenUp).toBeGreaterThan(1.3)
     expect(r.clarityUp).toBeGreaterThan(1.2)
     expect(r.clarityDown).toBeLessThan(0.85)
-    expect(r.noiseDown).toBeLessThan(0.7)
+    // 밝기 노이즈: 평평한 곳의 알갱이는 80 에서 1/4 아래로, 35(고감도 RAW 처음 값 근처)에서도 절반 아래로 — 줄무늬 경계는 그대로
+    expect(r.noiseDown).toBeLessThan(0.25)
+    expect(r.noiseMid).toBeLessThan(0.5)
+    expect(r.noiseKeepsEdges).toBeGreaterThan(0.9)
     expect(r.colorNoiseDown).toBeLessThan(0.7)
     expect(r.colorNoiseBleed).toBeLessThan(0.02)
     // 그레인: 중간톤에서 강하게 · 평균 밝기는 그대로 · 덩어리(이웃끼리 닮음) · 축소 화면에서는 약하게
@@ -184,6 +187,72 @@ describe.skipIf(!hasBrowser)('engine (헤드리스 Chromium)', () => {
       expect(loss.restored.max).toBeLessThanOrEqual(1)
     }
   }, 120_000)
+
+  it('⑦ 큰 16비트 원본: 줄인 판 먼저, 온 크기는 뒤에서(멈추지 않고, 끝나면 같은 그림)', async () => {
+    type Run = {
+      setImageMs: number
+      timings: { full: number; slice: number; total: number }
+      readyAtOnce: boolean
+      readyAfterExport: boolean
+      earlyFit: Diff
+      earlyFitHs: Diff
+      earlyAnalysis: number
+      analysisSize: number[]
+      lateFit: Diff
+      lateFitHs: Diff
+      lateFull: Diff
+      exportVsSync: Diff
+      exportSize: number[]
+    }
+    const r = await s.run<{ syncMs: number; plain: Run; prepared: Run; replacedReady: boolean; replacedSize: { width: number; height: number }; replacedThumb: number }>('deferred')
+    console.log('[engine deferred]', JSON.stringify({ syncMs: Math.round(r.syncMs), plain: { setImage: Math.round(r.plain.setImageMs), full: Math.round(r.plain.timings.full), slice: Math.round(r.plain.timings.slice) }, prepared: { setImage: Math.round(r.prepared.setImageMs), full: Math.round(r.prepared.timings.full), slice: Math.round(r.prepared.timings.slice) } }))
+    for (const k of ['plain', 'prepared'] as const) {
+      const v = r[k]
+      // 온 크기는 뒤에서 올라온다
+      expect(v.readyAtOnce, k).toBe(false)
+      expect(v.timings.full, k).toBeGreaterThan(0)
+      // 올라오는 동안에도 맞춤 화면은 거의 같고(줄인 판), 분석 그림은 같은 크기 · 같은 밝기
+      expect(v.earlyFit.mean, k).toBeLessThan(1.5)
+      expect(v.earlyAnalysis, k).toBeLessThan(0.01)
+      expect(v.analysisSize.slice(0, 2), k).toEqual(v.analysisSize.slice(2))
+      // 내보내기는 온 크기를 기다린다 → 한 번에 올린 것과 같다
+      expect(v.readyAfterExport, k).toBe(true)
+      expect(v.exportSize, k).toEqual([1500, 1000])
+      expect(v.exportVsSync.max, k).toBeLessThanOrEqual(2)
+      expect(v.exportVsSync.mean, k).toBeLessThan(0.2)
+      // 다 올라오면 100% 그림이 한 번에 올린 것과 같다(길잡이는 만든 길이 달라 아주 조금 다르다)
+      expect(v.lateFull.max, k).toBeLessThanOrEqual(2)
+      expect(v.lateFull.mean, k).toBeLessThan(0.2)
+      expect(v.lateFit.max, k).toBeLessThanOrEqual(2)
+      expect(v.lateFitHs.mean, k).toBeLessThan(0.3)
+    }
+    // 길잡이가 붙어 왔으면 올라오는 동안에도 하이라이트 · 섀도가 같은 꼴
+    expect(r.prepared.earlyFitHs.mean).toBeLessThan(1.5)
+    expect(r.replacedReady).toBe(true)
+    expect(r.replacedSize).toEqual({ width: 1200, height: 800 })
+    expect(r.replacedThumb).toBeGreaterThan(0.1)
+  }, 180_000)
+
+  it('⑧ 끄는 동안 가볍게: 느린 프레임만 줄여 그리고, 멈추거나 놓으면 제 해상도', async () => {
+    type St = { on: boolean; scale: number; frameMs: number }
+    const r = await s.run<{ fast: St; measured: St; during: St; settled: St; draggingAgain: St; released: St; lowVsFull: Diff; againVsFull: Diff; fullMs: number[]; lowMs: number[] }>('interactive')
+    console.log('[engine interactive]', JSON.stringify({ fullMs: r.fullMs.map(Math.round), lowMs: r.lowMs.map(Math.round), frameMs: Math.round(r.measured.frameMs), fastMs: Math.round(r.fast.frameMs) }))
+    // 빠른 프레임은 끄는 중에도 그대로
+    expect(r.fast.scale).toBe(1)
+    expect(r.fast.frameMs).toBeLessThan(40)
+    // 느린 프레임(소프트웨어 GL 의 100% 화면): 끄는 동안 줄여 그려 훨씬 빠르다
+    expect(r.measured.frameMs).toBeGreaterThan(40)
+    expect(r.during.scale).toBeLessThan(1)
+    const med = (a: number[]): number => a.slice().sort((x, y) => x - y)[a.length >> 1]
+    expect(med(r.lowMs)).toBeLessThan(med(r.fullMs) * 0.6)
+    // 줄여 그린 화면도 같은 그림(가장자리만 조금 무르다)
+    expect(r.lowVsFull.mean).toBeLessThan(3)
+    // 끄다 멈추면 저절로, 놓으면 바로 제 해상도
+    expect(r.settled.scale).toBe(1)
+    expect(r.draggingAgain.scale).toBeLessThan(1)
+    expect(r.released.scale).toBe(1)
+    expect(r.againVsFull.max).toBe(0)
+  }, 180_000)
 
   it('실수 판이 없는 기기에서도 돈다', async () => {
     const r = await s.run<Record<string, unknown>>('noFloat')
