@@ -1,0 +1,96 @@
+/* 디자인 토큰 — 부품 CSS 는 여기 변수만 쓴다 */
+:root {
+  color-scheme: dark;
+
+  /* 바탕(어두운 순) */
+  --bg-view: #0c0c0d;
+  --bg-app: #131314;
+  --bg-panel: #19191b;
+  --bg-control: #242427;
+  --bg-hover: #2c2c30;
+  --bg-active: #36363b;
+  --bg-veil: rgb(8 8 9 / 0.72);
+
+  /* 선 */
+  --line: #262629;
+  --line-strong: #3b3b40;
+
+  /* 글자 */
+  --fg: #ececee;
+  --fg-dim: #a6a6ad;
+  --fg-faint: #6e6e76;
+  --fg-on-accent: #1b1204;
+
+  /* 강조(하나) · 상태 */
+  --accent: #f0a23b;
+  --accent-dim: rgb(240 162 59 / 0.16);
+  --danger: #ea6a57;
+  --ok: #6fbf8b;
+
+  /* 히스토그램 채널 */
+  --ch-r: #e0584f;
+  --ch-g: #5cb86b;
+  --ch-b: #4f8fe6;
+  --ch-l: #c9c9cf;
+
+  /* 글자: 크기 3단계 · 굵기 2단계 */
+  --font: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --fs-s: 11px;
+  --fs-m: 13px;
+  --fs-l: 17px;
+  --fw-regular: 400;
+  --fw-strong: 600;
+  --lh: 1.45;
+
+  /* 간격 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 36px;
+
+  /* 둥글기 */
+  --r-1: 3px;
+  --r-2: 6px;
+  --r-3: 10px;
+  --r-full: 999px;
+
+  /* 크기 */
+  --bar-h: 44px;
+  --panel-w: 328px;
+  --strip-h: 76px;
+  --ctl-h: 28px;
+  --row-h: 28px;
+  --icon: 16px;
+  --thumb: 11px;
+  --track: 2px;
+  --track-band: 4px;
+  --panel-h-narrow: min(40dvh, 340px);
+
+  /* 층 */
+  --z-hud: 2;
+  --z-veil: 20;
+  --z-toast: 30;
+  --z-tip: 40;
+
+  /* 움직임 */
+  --dur: 120ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --focus: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--accent);
+}
+
+/* 휴대폰: 손가락 크기 */
+@media (max-width: 760px) {
+  :root {
+    --fs-s: 12px;
+    --fs-m: 14px;
+    --bar-h: 48px;
+    --ctl-h: 36px;
+    --row-h: 38px;
+    --icon: 18px;
+    --thumb: 18px;
+    --strip-h: 56px;
+  }
+}

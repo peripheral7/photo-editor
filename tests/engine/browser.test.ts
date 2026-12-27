@@ -1,0 +1,218 @@
+// 엔진 브라우저 시험 — 헤드리스 Chromium 에서 진짜로 그려 수치로 확인한다.
+//   npx vitest run tests/engine                 기본(①~⑤ + 그 밖)
+//   ENGINE_PERF=1 npx vitest run tests/engine   ⑥ 속도(6000×4000)도 잰다 → tests/out/engine/perf.json
+//   ENGINE_SHOTS=1 npx vitest run tests/engine  tests/out/engine/ 에 그림 모음을 남긴다
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { loadPlaywright, openSession, saveJson, savePng, type Session } from './harness.mjs'
+
+declare const process: { env: Record<string, string | undefined> }
+
+type Diff = { max: number; mean: number; over1: number; same: boolean; n: number }
+type Num = Record<string, number>
+
+const hasBrowser = !!loadPlaywright()
+
+describe.skipIf(!hasBrowser)('engine (헤드리스 Chromium)', () => {
+  let s: Session
+  beforeAll(async () => {
+    s = await openSession()
+  }, 120_000)
+  afterAll(async () => {
+    await s?.close()
+  })
+
+  it('① 항등: 기본값 + sRGB 원본 = 원본(±1)', async () => {
+    const r = await s.run<Record<string, Diff> & { standardDiffers: number }>('identity')
+    for (const k of ['bitmap_full', 'bitmap_single', 'u8_full', 'u8_single', 'u16_full', 'u16_single']) {
+      expect(r[k].max, k).toBeLessThanOrEqual(1)
+      expect(r[k].mean, k).toBeLessThan(0.01)
+    }
+    expect(r.standardDiffers).toBeGreaterThan(3)
+  }, 120_000)
+
+  it('② 슬라이더마다 이름대로 움직인다', async () => {
+    const r = await s.run<Num>('directions')
+    const up = ['exposureUp', 'contrastUp', 'contrastLightGray', 'highlightsUpSky', 'shadowsUpDark', 'whitesUp', 'blacksUp', 'tempWarm', 'tintMagenta', 'hslGreenHueTowardYellow', 'gradeShadowBlue', 'fadeMin', 'vignetteBright', 'glow', 'halationRed', 'curveUp', 'grainMid', 'shadowsLift']
+    const down = ['exposureDown', 'contrastDown', 'contrastDarkGray', 'highlightsDownSky', 'shadowsDownDark', 'whitesDown', 'blacksDown', 'tempCool', 'hslBlueLumSky', 'monoBlueMixSky', 'curveBlueDown']
+    for (const k of up) expect(r[k], k).toBeGreaterThan(0)
+    for (const k of down) expect(r[k], k).toBeLessThan(0)
+    // 끝값의 세기(세지만 쓸 수 있는 범위)
+    expect(r.exposureUp).toBeGreaterThan(0.1)
+    expect(r.highlightsDownSky).toBeLessThan(-0.03)
+    expect(r.shadowsUpDark).toBeGreaterThan(0.06)
+    expect(r.shadowsUpDark).toBeLessThan(0.3)
+    // 건드리면 안 되는 곳
+    expect(r.highlightsDownDark).toBeLessThan(0.004)
+    expect(r.shadowsUpSun).toBeLessThan(0.004)
+    expect(r.blacksUpSun).toBeLessThan(0.01)
+    expect(r.vignetteCenter).toBeLessThan(0.004)
+    expect(r.curveBlueLeavesRed).toBeLessThan(0.004)
+    expect(r.gradeShadowLeavesSun).toBeLessThan(0.01)
+    expect(r.tempLumaShift).toBeLessThan(0.02)
+    expect(r.hslBlueSatGrass).toBeGreaterThan(0.97)
+    expect(r.hslBlueSatSky).toBeLessThan(0.5)
+    expect(r.vignetteCorner).toBeLessThan(0.6)
+    // 생동감: 이미 진한 색 · 피부색은 덜
+    expect(r.vibranceUpGrass).toBeGreaterThan(1.3)
+    expect(r.vibranceUpSkin).toBeLessThan(r.vibranceUpGrass - 0.2)
+    expect(r.vibranceUpRed).toBeLessThan(r.vibranceUpGrass - 0.2)
+    expect(r.vibranceDown).toBeLessThan(0.6)
+    expect(r.vibranceDown).toBeGreaterThan(0.05)
+    expect(r.saturationUp).toBeGreaterThan(1.4)
+    expect(r.saturationZero).toBeLessThan(0.004)
+    expect(r.monoSat).toBeLessThan(0.004)
+    // 결
+    expect(r.textureUp).toBeGreaterThan(1.2)
+    expect(r.textureDown).toBeLessThan(0.85)
+    expect(r.sharpenUp).toBeGreaterThan(1.3)
+    expect(r.clarityUp).toBeGreaterThan(1.2)
+    expect(r.clarityDown).toBeLessThan(0.85)
+    expect(r.noiseDown).toBeLessThan(0.7)
+    expect(r.colorNoiseDown).toBeLessThan(0.7)
+    expect(r.colorNoiseBleed).toBeLessThan(0.02)
+    // 그레인: 중간톤에서 강하게 · 평균 밝기는 그대로 · 덩어리(이웃끼리 닮음) · 축소 화면에서는 약하게
+    expect(r.grainMid).toBeGreaterThan(r.grainDark * 2)
+    expect(r.grainMeanShift).toBeLessThan(0.004)
+    expect(r.grainNeighborCorr).toBeGreaterThan(0.2)
+    expect(r.grainSmallView).toBeLessThan(r.grainMid * 0.6)
+    expect(r.grainStd100).toBeGreaterThan(0.02)
+    expect(r.grainStd100).toBeLessThan(0.12)
+    // 디헤이즈: 안개 낀 산이 또렷해진다
+    expect(r.dehazeStd).toBeGreaterThan(1.2)
+    expect(r.dehazeSat).toBeGreaterThan(1.2)
+    expect(r.hazeAddStd).toBeLessThan(0.9)
+    // 하이라이트 −100: 하늘 결은 살아나고 능선 위에 띠가 없다
+    expect(r.skyTextureGain).toBeGreaterThan(1.15)
+    expect(Math.abs(r.haloHighlights - r.haloBase)).toBeLessThan(0.012)
+    expect(Math.abs(r.haloShadows - r.haloBase)).toBeLessThan(0.012)
+    // 섀도 +100: 열리되 회색으로 뜨지 않는다 · 검정은 검정 · 순서가 뒤집히지 않는다
+    expect(r.shadowsRelContrast).toBeGreaterThan(0.7)
+    expect(r.blackStays).toBeLessThan(0.004)
+    expect(r.rampInversions).toBe(0)
+  }, 180_000)
+
+  it('③ 타일 내보내기 = 한 장 그리기', async () => {
+    const r = await s.run<{ rich: Diff; plain: Diff; small: Diff; tiles: number }>('tiles')
+    expect(r.tiles).toBeGreaterThan(20)
+    expect(r.rich.max).toBeLessThanOrEqual(1)
+    expect(r.rich.mean).toBeLessThan(0.01)
+    expect(r.plain.max).toBeLessThanOrEqual(1)
+    expect(r.small.max).toBeLessThanOrEqual(1)
+  }, 180_000)
+
+  it('④ 기하: 돌리기 · 뒤집기 · 자르기 · 기울임', async () => {
+    const r = await s.run<Record<string, Diff & { size: number[] }> & { straighten: { mean: number; max: number; alphaMin: number }; bounds: { corner: number; center: number } }>('geometry')
+    for (const k of ['rot1', 'rot2', 'rot3', 'flipH', 'flipV', 'rot1flipH', 'crop', 'rot3crop']) expect(r[k].max, k).toBeLessThanOrEqual(1)
+    expect(r.rot1.size).toEqual([1200, 1800])
+    expect(r.crop.size).toEqual([900, 600])
+    expect(r.rot3crop.size).toEqual([600, 450])
+    expect(r.straighten.mean).toBeLessThan(0.6)
+    expect(r.straighten.max).toBeLessThanOrEqual(4)
+    expect(r.straighten.alphaMin).toBe(255)
+    expect(r.bounds.corner).toBe(0)
+    expect(r.bounds.center).toBe(255)
+  }, 120_000)
+
+  it('⑤ 선형 16비트 원본 + 기본 톤', async () => {
+    const r = await s.run<{
+      expect: number[]
+      standard: number[]
+      none: number[]
+      exposureDown: number[]
+      cloudDefault: Num
+      cloudExposureDown: Num
+      cloudHighlightsDown: Num
+      groundDefault: number
+      groundShadowsUp: number
+      analysisMax: number
+      pick: number[]
+    }>('linear16')
+    // 회색 계단이 baseCurve 그대로
+    r.standard.forEach((v, i) => expect(Math.abs(v - r.expect[i]), `step ${i}`).toBeLessThanOrEqual(1))
+    for (let i = 1; i < 16; i++) expect(r.standard[i]).toBeGreaterThanOrEqual(r.standard[i - 1])
+    // 1.0 을 넘는 구름: 기본 톤이 넘치지 않게 담고, 노출 −2 · 하이라이트 −100 이면 결이 돌아온다
+    expect(r.cloudDefault.clipHigh).toBeLessThan(0.01)
+    expect(r.cloudDefault.std).toBeGreaterThan(0.005)
+    expect(r.cloudExposureDown.fine).toBeGreaterThan(r.cloudDefault.fine * 1.6)
+    expect(r.cloudExposureDown.std).toBeGreaterThan(r.cloudDefault.std * 1.6)
+    expect(r.cloudHighlightsDown.fine).toBeGreaterThan(r.cloudDefault.fine * 1.3)
+    expect(r.cloudHighlightsDown.mean).toBeLessThan(r.cloudDefault.mean - 0.05)
+    expect(r.groundShadowsUp).toBeGreaterThan(r.groundDefault + 0.06)
+    // 분석 그림 · 스포이드는 1.0 을 넘는 값을 그대로 준다
+    expect(r.analysisMax).toBeGreaterThan(3.5)
+    expect(r.pick[1]).toBeGreaterThan(3.5)
+    for (let i = 1; i < 16; i++) expect(r.none[i]).toBeGreaterThanOrEqual(r.none[i - 1])
+    expect(r.exposureDown[15]).toBeLessThan(240)
+  }, 120_000)
+
+  it('히스토그램 · 분석 · 스포이드 · LUT · 보기 깃발 · 유실 복구', async () => {
+    const r = await s.run<Record<string, unknown>>('misc')
+    const h = r.histogram as Num
+    expect(h.total).toBeGreaterThan(30000)
+    expect(h.sumL).toBe(h.total)
+    expect(Math.abs(h.mean - h.expectMean)).toBeLessThan(0.01)
+    const a = r.analysis as Num
+    expect(a.width).toBe(256)
+    expect(Math.abs(a.mean - a.expect) / a.expect).toBeLessThan(0.03)
+    const pick = r.pick as { got: number[]; expect: number[] }
+    pick.got.forEach((v, i) => expect(Math.abs(v - pick.expect[i])).toBeLessThan(0.01))
+    ;(r.pickRotated as number[]).forEach((v, i) => expect(Math.abs(v - pick.got[i])).toBeLessThan(0.002))
+    expect((r.lutIdentity as Diff).max).toBeLessThanOrEqual(1)
+    expect(r.lutInvertMax).toBeLessThanOrEqual(2)
+    expect(r.lutOff).toBe(0)
+    expect((r.screenVsThumb as Diff).max).toBeLessThanOrEqual(1)
+    expect(r.thumbKeepsScreen).toBe(0)
+    expect((r.before as Diff).max).toBeLessThanOrEqual(1)
+    expect(r.splitLeft).toBeLessThanOrEqual(1)
+    expect(r.splitRight).toBeLessThanOrEqual(1)
+    const sun = r.clipSun as number[]
+    expect(sun[0]).toBeGreaterThan(240)
+    expect(sun[1]).toBeLessThan(60)
+    const black = r.clipBlack as number[]
+    expect(black[2]).toBeGreaterThan(240)
+    expect(black[0]).toBeLessThan(60)
+    const mid = r.clipMid as number[]
+    expect(mid[0]).toBeGreaterThan(60)
+    expect(r.overlayInside).toBeGreaterThan(30)
+    expect(r.overlayOutside).toBeLessThanOrEqual(1)
+    expect((r.view100 as Diff).max).toBeLessThanOrEqual(1)
+    expect(r.outsideAlpha).toBe(0)
+    expect(r.insideAlpha).toBe(255)
+    const loss = r.contextLoss as { restored: Diff; hasImage: boolean } | null
+    if (loss) {
+      expect(loss.hasImage).toBe(true)
+      expect(loss.restored.max).toBeLessThanOrEqual(1)
+    }
+  }, 120_000)
+
+  it('실수 판이 없는 기기에서도 돈다', async () => {
+    const r = await s.run<Record<string, unknown>>('noFloat')
+    expect((r.caps as { floatTargets: boolean }).floatTargets).toBe(false)
+    expect((r.identity as Diff).max).toBeLessThanOrEqual(1)
+    expect(r.exposure as number).toBeGreaterThan(0.1)
+    expect(r.shadows as number).toBeGreaterThan(0.005)
+    expect(r.glow as number).toBeGreaterThan(0.002)
+    expect(r.texture as number).toBeGreaterThan(1.2)
+    expect(r.linearAnalysisMax as number).toBeGreaterThan(3.5)
+    expect(r.linearExposureDown as number).toBeGreaterThan(1.5)
+    const steps = r.linearSteps as number[]
+    for (let i = 1; i < 16; i++) expect(steps[i]).toBeGreaterThanOrEqual(steps[i - 1])
+  }, 120_000)
+
+  it('페이지 오류가 없다', () => {
+    expect(s.errors).toEqual([])
+  })
+
+  it.runIf(process.env.ENGINE_PERF)('⑥ 속도: 6000×4000 원본', async () => {
+    const r = await s.run<Record<string, unknown>>('perf')
+    console.log('[engine perf]', JSON.stringify(r), saveJson('perf', r))
+    expect((r.renderFull as { size: number[] }).size).toEqual([6000, 4000])
+    expect(r.abort).toBe('AbortError')
+  }, 600_000)
+
+  it.runIf(process.env.ENGINE_SHOTS)('그림 모음 저장', async () => {
+    const r = await s.run<Record<string, string>>('shots')
+    for (const [name, url] of Object.entries(r)) console.log('[engine shot]', savePng(name, url))
+    expect(Object.keys(r).length).toBeGreaterThan(8)
+  }, 600_000)
+})
