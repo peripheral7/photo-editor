@@ -5,9 +5,11 @@ import { defaultMaskAdjust } from '../../core/defaults'
 import { MAX_MASKS, type LocalMask, type MaskType } from '../../core/types'
 import { editor, useEditor, useImageReady, useValue } from '../../state'
 import { t } from '../i18n'
-import { Button, Icon, IconButton, ParamSlider, Section } from '../kit'
+import { redact, useRedact } from '../../redact/session'
+import { Button, Icon, IconButton, ParamSlider, Section, Tabs, type TabItem } from '../kit'
 import { placeMask } from '../overlays/maskMath'
 import { TEMP_TRACK, TINT_TRACK } from './adjust/common'
+import { RedactPanel } from './RedactPanel'
 import '../../styles/mask.css'
 
 const ZERO = JSON.stringify(defaultMaskAdjust())
@@ -21,7 +23,24 @@ function add(type: MaskType): void {
   s.addMask(type, d.width > 0 ? placeMask(type, d.params.geometry, d.width, d.height) : undefined)
 }
 
+/** 「부분」 탭: 위에서 「부분 보정」 · 「가리기」 를 고른다 */
 export function MaskPanel() {
+  const sub = useRedact((s) => s.sub)
+  const subs: TabItem<'adjust' | 'redact'>[] = [
+    { id: 'adjust', label: t('부분 보정', 'Adjust') },
+    { id: 'redact', label: t('가리기', 'Cover') },
+  ]
+  return (
+    <>
+      <div className="panel-pad mask-sub">
+        <Tabs items={subs} value={sub} onChange={(id) => redact.setSub(id)} label={t('부분 도구', 'Area tool')} variant="pill" />
+      </div>
+      {sub === 'redact' ? <RedactPanel /> : <MaskAdjustPanel />}
+    </>
+  )
+}
+
+function MaskAdjustPanel() {
   const masks = useValue<LocalMask[]>('masks')
   const activeId = useEditor((s) => s.activeMaskId)
   const overlay = useEditor((s) => s.flags.maskOverlay)

@@ -47,6 +47,28 @@ const PACKAGES = [
       '묶음: https://github.com/ybouane/LibRaw-Wasm',
     ],
   },
+  ...['onnxruntime-web', 'onnxruntime-common'].map((name) => ({
+    name,
+    use: name === 'onnxruntime-web' ? '가리기의 「모델로 메우기」(ONNX Runtime 을 WebAssembly 로 묶은 것)' : '가리기의 「모델로 메우기」(onnxruntime-web 이 쓴다)',
+    file: null,
+    notes: [
+      '확인: package.json 의 license 는 "MIT" 다.',
+      '확인: 패키지에 라이선스 글이 없다(LICENSE · COPYING 파일 없음).',
+      '확인 못 함(패키지 안에서): 라이선스 글 원문 — 저장소 https://github.com/microsoft/onnxruntime 의 LICENSE.',
+    ],
+  })),
+]
+
+/** 패키지가 아닌 것(결과물에 넣지 않고 쓸 때 받는 것) */
+const EXTRAS = [
+  {
+    title: '메우기 모델(LaMa ONNX) — 결과물에 넣지 않아요',
+    lines: [
+      '쓰는 곳: 가리기의 「모델로 메우기」. 사용자가 「모델 받기」를 누를 때에만 아래 주소에서 내려받아 브라우저에 저장해요.',
+      '주소: https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx',
+      '- 확인 못 함: 이 모델 파일의 라이선스 글. 배포 쪽(https://huggingface.co/Carve/LaMa-ONNX)과 원 모델(https://github.com/advimman/lama)의 조건을 따로 확인해야 한다.',
+    ],
+  },
 ]
 
 /** 만들 때만 쓰는 도구 — 결과물에 라이브러리로 들어가지 않는다 */
@@ -88,6 +110,12 @@ function build() {
     } else {
       out.push('글: 패키지에 라이선스 글이 없음')
     }
+    out.push('')
+  }
+  for (const x of EXTRAS) {
+    out.push(RULE)
+    out.push(x.title)
+    for (const l of x.lines) out.push(l)
     out.push('')
   }
   return out.join('\n')

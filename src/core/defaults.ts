@@ -41,6 +41,7 @@ export function defaultParams(): EditParams {
     },
     geometry: { rotate90: 0, flipH: false, flipV: false, straighten: 0, vertical: 0, horizontal: 0, crop: { x: 0, y: 0, w: 1, h: 1 }, aspect: null },
     masks: [],
+    redact: [],
     look: { id: null, strength: 100 },
     lut: { id: null, strength: 100 },
   }

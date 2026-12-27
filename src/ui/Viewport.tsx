@@ -5,11 +5,13 @@
 //   좌표는 viewMath.ts 의 useViewMap()(screen = 이 자리의 left/top).
 import { useEffect, useRef, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import type { LocalText, Renderer } from '../core/types'
+import { bootRedact, useRedact } from '../redact/session'
 import { editor, modules, runtime, useDoc, useEditor, useViewTransform, type Doc } from '../state'
 import { t, tx } from './i18n'
 import { Button } from './kit'
 import { CropOverlay } from './overlays/CropOverlay'
 import { MaskOverlay } from './overlays/MaskOverlay'
+import { RedactOverlay } from './overlays/RedactOverlay'
 import { WbPickOverlay } from './overlays/WbPickOverlay'
 
 const MAX_DPR = 3
@@ -37,6 +39,7 @@ export function Viewport() {
   const rendererError = useEditor((s) => s.rendererError)
   const imageRev = useEditor((s) => s.imageRev)
   const tool = useEditor((s) => s.tool)
+  const redactSub = useRedact((s) => s.sub === 'redact')
   const flags = useEditor((s) => s.flags)
   const luts = useEditor((s) => s.luts)
   const fit = useEditor((s) => s.view.fit)
@@ -87,6 +90,7 @@ export function Viewport() {
       r.requestRender()
     }
     editor().attachRenderer(r)
+    bootRedact()
     return () => {
       if (histTimer) clearTimeout(histTimer)
       drawRef.current = () => {}
@@ -162,7 +166,7 @@ export function Viewport() {
       <div ref={holderRef} className="viewport-canvas-holder" data-hidden={!ready || undefined} />
       <div className="viewport-overlay">
         {ready && tool === 'crop' && <CropOverlay />}
-        {ready && tool === 'mask' && <MaskOverlay />}
+        {ready && tool === 'mask' && (redactSub ? <RedactOverlay /> : <MaskOverlay />)}
         {ready && tool === 'wbpick' && <WbPickOverlay />}
         {ready && flags.split !== null && <SplitHandle value={flags.split} />}
       </div>

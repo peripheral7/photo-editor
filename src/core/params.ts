@@ -1,6 +1,6 @@
 import { defaultParams } from './defaults'
 import { PERSP_MAX } from './geometry'
-import type { EditParams } from './types'
+import { MAX_REDACT, REDACT_COLORS, REDACT_MODES, type EditParams, type RedactItem } from './types'
 
 export const cloneParams = (p: EditParams): EditParams => structuredClone(p)
 
@@ -33,6 +33,36 @@ export function setAt<T>(obj: T, path: string, value: unknown): T {
 
 export const paramsEqual = (a: EditParams, b: EditParams): boolean => JSON.stringify(a) === JSON.stringify(b)
 
+const unit = (v: unknown, def: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : def)
+
+/** 가리기 목록: 모양이 틀린 것은 버리고 네모는 그림 안으로 */
+export function sanitizeRedact(input: unknown): RedactItem[] {
+  if (!Array.isArray(input)) return []
+  const out: RedactItem[] = []
+  for (const raw of input) {
+    if (raw === null || typeof raw !== 'object' || out.length >= MAX_REDACT) continue
+    const r = raw as Record<string, unknown>
+    if (typeof r.id !== 'string' || !r.id) continue
+    const x = unit(r.x, 0)
+    const y = unit(r.y, 0)
+    const w = Math.min(unit(r.w, 0), 1 - x)
+    const h = Math.min(unit(r.h, 0), 1 - y)
+    if (!(w > 0) || !(h > 0)) continue
+    out.push({
+      id: r.id,
+      on: r.on !== false,
+      mode: (REDACT_MODES as readonly unknown[]).includes(r.mode) ? (r.mode as RedactItem['mode']) : 'fill',
+      x,
+      y,
+      w,
+      h,
+      strength: typeof r.strength === 'number' && Number.isFinite(r.strength) ? Math.min(100, Math.max(0, r.strength)) : 50,
+      color: (REDACT_COLORS as readonly unknown[]).includes(r.color) ? (r.color as RedactItem['color']) : 'black',
+    })
+  }
+  return out
+}
+
 /** 저장본 · 붙여넣기 · 불러온 JSON 을 지금 모양으로 맞춘다(모르는 키는 버리고 빠진 키는 기본값) */
 export function sanitizeParams(input: unknown): EditParams {
   const base = defaultParams()
@@ -56,6 +86,7 @@ export function sanitizeParams(input: unknown): EditParams {
   const out = merge(base, input) as EditParams
   out.v = 1
   if (!Array.isArray(out.masks)) out.masks = []
+  out.redact = sanitizeRedact(out.redact)
   // 원근은 한계 안으로(옛 저장본에는 없어 기본값 0 이 들어온다)
   out.geometry.vertical = Math.min(PERSP_MAX, Math.max(-PERSP_MAX, out.geometry.vertical))
   out.geometry.horizontal = Math.min(PERSP_MAX, Math.max(-PERSP_MAX, out.geometry.horizontal))

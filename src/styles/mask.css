@@ -155,3 +155,7 @@
 .panel-list-item[data-off] .panel-list-pick {
   color: var(--fg-faint);
 }
+
+.mask-sub {
+  padding-bottom: 0;
+}

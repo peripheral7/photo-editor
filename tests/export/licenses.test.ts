@@ -17,6 +17,8 @@ const FILES: Record<string, string | null> = {
   pretendard: 'dist/LICENSE.txt',
   'libheif-js': 'libheif-wasm/LICENSE',
   'libraw-wasm': null,
+  'onnxruntime-web': null,
+  'onnxruntime-common': null,
 }
 
 describe('오픈소스 고지(public/licenses.txt)', () => {

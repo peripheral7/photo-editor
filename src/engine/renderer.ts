@@ -9,6 +9,7 @@ import type {
   Lut3D,
   Renderer,
   ResolvedParams,
+  SourcePatch,
   ViewFlags,
   ViewTransform,
 } from '../core/types'
@@ -187,6 +188,8 @@ export class GlRenderer implements Renderer {
   private image: DecodedImage | null = null
   private src: Source | null = null
   private pending: Pending | null = null
+  /** 원본에 덮은 네모(가리기) — 원본을 다시 올리면 다시 덮는다 */
+  private patches: SourcePatch[] = []
   private pumpTimer: ReturnType<typeof setTimeout> | 0 = 0
   private readyWaiters: (() => void)[] = []
   /** 화면 스레드가 GPU 결과를 마지막으로 읽어 간 때 */
@@ -385,6 +388,7 @@ export class GlRenderer implements Renderer {
     this.image = img
     this.imageGen++
     this.gen++
+    this.patches = []
     if (this.lost || this.disposed) return
     this.freeSource()
     this.uploadImage(img)
@@ -459,6 +463,7 @@ export class GlRenderer implements Renderer {
     this.timings.guideA = t2 - t1
     this.timings.guides = t3 - t2
     this.timings.total = t3 - t0
+    this.uploadPatches(this.patches)
   }
 
   private sourceInfo(img: DecodedImage, linear: boolean, tw: number, th: number): SourceInfo {
@@ -518,6 +523,7 @@ export class GlRenderer implements Renderer {
     this.timings.guideA = t2 - t1
     this.timings.guides = t3 - t2
     this.timings.total = t3 - t0
+    this.uploadPatches(this.patches)
 
     // 온 크기 텍스처는 뒤에서(한가할 때) 만들어 줄 묶음으로 나눠 채운다
     const tw = img.width
@@ -637,6 +643,7 @@ export class GlRenderer implements Renderer {
       this.gen++
       this.timings.full = performance.now() - p.t0
       this.timings.slice = p.longest
+      this.uploadPatches(this.patches)
     }
     this.settleReady()
     this.requestRender()
@@ -678,6 +685,77 @@ export class GlRenderer implements Renderer {
         this.schedulePump(0)
       }
     })
+  }
+
+  // ───────── 원본 네모 바꾸기(가리기) ─────────
+
+  patchSource(apply: SourcePatch[], restore: SourcePatch[] = []): void {
+    this.patches = apply
+    if (!this.ready()) return
+    this.uploadPatches([...restore, ...apply])
+    this.requestRender()
+  }
+
+  /** 네모들을 지금 텍스처에 덮고 밉 · 잔결 판을 다시 만든다. 줄여 올린 원본이면 네모도 줄인다 */
+  private uploadPatches(list: SourcePatch[]): void {
+    const gl = this.gl
+    const s = this.src
+    const img = this.image
+    if (!s || !img || list.length === 0 || gl.isContextLost()) return
+    const float = img.pixels.type === 'u16'
+    const { info } = s
+    const kx = info.texW / info.width
+    const ky = info.texH / info.height
+    gl.bindTexture(gl.TEXTURE_2D, s.tex)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    let done = 0
+    for (const p of list) {
+      if (p.data instanceof Float32Array !== float || p.width <= 0 || p.height <= 0 || p.data.length < p.width * p.height * 4) {
+        console.warn('[engine] 맞지 않는 네모는 건너뛴다')
+        continue
+      }
+      let { x, y, width: w, height: h, data } = p
+      if (kx !== 1 || ky !== 1) {
+        const x0 = Math.max(0, Math.floor(p.x * kx))
+        const y0 = Math.max(0, Math.floor(p.y * ky))
+        const x1 = Math.min(info.texW, Math.ceil((p.x + p.width) * kx))
+        const y1 = Math.min(info.texH, Math.ceil((p.y + p.height) * ky))
+        w = x1 - x0
+        h = y1 - y0
+        if (w <= 0 || h <= 0) continue
+        const out = float ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4)
+        for (let j = 0; j < h; j++) {
+          const sy = Math.min(p.height - 1, Math.max(0, Math.floor((y0 + j + 0.5) / ky - p.y)))
+          for (let i = 0; i < w; i++) {
+            const sx = Math.min(p.width - 1, Math.max(0, Math.floor((x0 + i + 0.5) / kx - p.x)))
+            const a = (sy * p.width + sx) * 4
+            const b = (j * w + i) * 4
+            out[b] = p.data[a]
+            out[b + 1] = p.data[a + 1]
+            out[b + 2] = p.data[a + 2]
+            out[b + 3] = p.data[a + 3]
+          }
+        }
+        x = x0
+        y = y0
+        data = out
+      }
+      if (x < 0 || y < 0 || x + w > info.texW || y + h > info.texH) continue
+      if (float) gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.FLOAT, data as Float32Array, 0)
+      else gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(data.buffer, data.byteOffset, w * h * 4), 0)
+      done++
+    }
+    if (done === 0) return
+    if (s.hasMips) gl.generateMipmap(gl.TEXTURE_2D)
+    const old = s.guideA
+    s.guideA = this.buildGuideA(s.tex, info.texW, info.texH, info.guideAScale)
+    freeTarget(gl, old)
+    info.guideAW = s.guideA.width
+    info.guideAH = s.guideA.height
+    this.gen++
   }
 
   private uploadPixels(img: DecodedImage, tw: number, th: number): { tex: WebGLTexture; hasMips: boolean } {

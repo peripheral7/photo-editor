@@ -2,6 +2,7 @@
 import { outputSize, type Size } from '../core/geometry'
 import type { EditParams, Renderer } from '../core/types'
 import { resolveParams } from '../looks'
+import { holdRedact } from '../redact/session'
 import { ctx2d, makeCanvas, type AnyCanvas } from './encode'
 import { lanczosTaps, shrinkCols, shrinkRows } from './lanczos'
 import type { ExportSettings } from './settings'
@@ -152,7 +153,14 @@ export async function renderOne(
   const resolved = resolveParams(params, { linearSource: source.linearSource })
   // 같은 그림 · 같은 편집값의 원본 크기 결과는 다시 그리지 않는다(창에서 크기만 바꿀 때)
   const hit = opts.cacheKey && kept && kept.key === opts.cacheKey && kept.renderer === renderer && kept.params === params && kept.maxEdge === r.maxEdge ? kept.canvas : null
-  const rendered = hit ?? (await renderer.renderFull(resolved, { maxEdge: r.maxEdge, onProgress: opts.onProgress, signal: opts.signal }))
+  // 가릴 곳이 원본에 다 덮인 뒤에 그린다(「표시만 보기」여도 파일에는 가려진다)
+  const release = hit ? null : await holdRedact(renderer, params)
+  let rendered: AnyCanvas
+  try {
+    rendered = hit ?? (await renderer.renderFull(resolved, { maxEdge: r.maxEdge, onProgress: opts.onProgress, signal: opts.signal }))
+  } finally {
+    release?.()
+  }
   if (opts.cacheKey && sharp && !hit && !opts.signal?.aborted) kept = { key: opts.cacheKey, renderer, params, maxEdge: r.maxEdge, canvas: rendered }
   if (opts.signal?.aborted) throw abortError()
   // 엔진이 계획과 다른 크기를 냈으면(한계에 걸림) 받은 크기에 맞춰 다시 줄인다

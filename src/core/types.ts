@@ -63,6 +63,32 @@ export interface LocalMask {
 
 export const MAX_MASKS = 4
 
+/** 가리기 방식: fill 메우기(모델 없음) · model 모델로 메우기 · blur 흐림 · mosaic 모자이크 · solid 단색 */
+export const REDACT_MODES = ['fill', 'model', 'blur', 'mosaic', 'solid'] as const
+export type RedactMode = (typeof REDACT_MODES)[number]
+export const REDACT_COLORS = ['black', 'white', 'around'] as const
+/** 단색: 검정 · 흰색 · 주변 색 */
+export type RedactColor = (typeof REDACT_COLORS)[number]
+
+/**
+ * 가릴 곳. 좌표는 「방향 잡은 그림」(rotate90 · flip 뒤, 자르기 · 기울임 앞) 기준 0..1 네모.
+ * 원본 화소를 실제로 바꿔 그린다(보정 · 자르기보다 앞). 원본 파일은 그대로
+ */
+export interface RedactItem {
+  id: string
+  on: boolean
+  mode: RedactMode
+  x: number
+  y: number
+  w: number
+  h: number
+  /** 흐림 · 모자이크의 세기 0..100, 기본 50 */
+  strength: number
+  color: RedactColor
+}
+
+export const MAX_REDACT = 24
+
 /**
  * 자르기 틀. 「결과 평면」(방향 잡은 그림에 원근 → 기울임을 건 뒤의 평면) 안의 축 정렬 사각형.
  * 원근이 0 이면 「기울인 좌표계」(그림을 그림 중심에서 -straighten 도 돌린 좌표계)와 같다.
@@ -146,6 +172,8 @@ export interface EditParams {
   }
   geometry: Geometry
   masks: LocalMask[]
+  /** 가리기. 옛 저장본에는 없다(빈 목록으로 읽는다) */
+  redact: RedactItem[]
   /** 필터. strength 0..150, 기본 100 */
   look: { id: string | null; strength: number }
   /** 불러온 3D LUT(.cube). strength 0..100 */
@@ -168,7 +196,7 @@ export type TonePatch = DeepPartial<TonePart>
  * - monoAmount: 0(컬러)..1(흑백). 흑백 필터를 strength 로 줄이면 중간값.
  * - base: 'auto' 가 풀린 값.
  */
-export interface ResolvedParams extends Omit<EditParams, 'look' | 'curve' | 'profile'> {
+export interface ResolvedParams extends Omit<EditParams, 'look' | 'curve' | 'profile' | 'redact'> {
   base: 'none' | 'standard'
   curves: CurveSet[]
   monoAmount: number
@@ -334,6 +362,18 @@ export interface ExportRenderOptions {
   signal?: AbortSignal
 }
 
+/**
+ * 원본 텍스처에 덮을 네모(원본 화소 좌표, 방향 잡기 전).
+ * data = RGBA. 8비트(sRGB) 원본은 Uint8, 16비트 원본은 선형 Float32(baseExposure 를 곱하기 전)
+ */
+export interface SourcePatch {
+  x: number
+  y: number
+  width: number
+  height: number
+  data: Uint8Array | Uint8ClampedArray | Float32Array
+}
+
 /** engine/index.ts 의 createRenderer(canvas) 가 돌려주는 것 */
 export interface Renderer {
   readonly canvas: HTMLCanvasElement
@@ -368,6 +408,14 @@ export interface Renderer {
    * false 가 오면(또는 잠깐 멈추면) 제 해상도로 다시 그린다. 없는 렌더러도 있다(선택)
    */
   setInteractive?(on: boolean): void
+  /**
+   * 원본 화소의 네모들을 바꾼다(가리기). restore 를 먼저 올리고 apply 를 올린다.
+   * apply 는 기억해 두고 원본을 다시 올릴 때(온 크기 도착 · 컨텍스트 복구) 다시 덮는다. setImage 는 기억을 비운다.
+   * 없는 렌더러도 있다(선택)
+   */
+  patchSource?(apply: SourcePatch[], restore?: SourcePatch[]): void
+  /** 온 크기 원본이 다 올라오면 풀린다(선택) */
+  whenReady?(): Promise<void>
   dispose(): void
 }
 

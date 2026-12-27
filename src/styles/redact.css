@@ -1,0 +1,133 @@
+/* 가리기: 보기 창의 네모 + 패널. 손잡이 모양은 mask.css 의 .mask-handle */
+
+.redact-draw {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.redact-shape {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  fill: none;
+  pointer-events: none;
+}
+
+.redact-edge {
+  stroke: var(--mask-edge);
+  stroke-width: 3.5;
+}
+
+.redact-line {
+  fill: transparent;
+  stroke: var(--fg);
+  stroke-width: 1.25;
+  cursor: move;
+  pointer-events: all;
+  touch-action: none;
+}
+
+.redact-line[data-current] {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.redact-line[data-off] {
+  stroke-dasharray: 6 5;
+}
+
+/* 표시만 볼 때는 가릴 자리가 드러나게 옅게 칠한다 */
+.redact-line[data-marks] {
+  fill: var(--accent-dim);
+}
+
+.redact-draft {
+  position: absolute;
+  border: 1px dashed var(--accent);
+  background: var(--accent-dim);
+  pointer-events: none;
+}
+
+/* 번호: 네모 왼쪽 위 귀 바깥. 끌면 옮긴다 — 귀 손잡이보다 위에 둔다 */
+.redact-tag {
+  position: absolute;
+  z-index: 1;
+  min-width: 18px;
+  height: 18px;
+  margin: -20px 0 0 -1px;
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-1);
+  background: var(--fg);
+  color: var(--bg-view);
+  font-size: var(--fs-s);
+  font-weight: var(--fw-strong);
+  line-height: 18px;
+  text-align: center;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.redact-tag[data-current] {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+
+.redact-tag[data-off] {
+  opacity: 0.55;
+}
+
+@media (pointer: coarse) {
+  .redact-tag {
+    min-width: 24px;
+    height: 24px;
+    margin-top: -26px;
+    line-height: 24px;
+  }
+}
+
+/* ───────── 패널 ───────── */
+
+.redact-panel .panel-group-title {
+  margin: var(--sp-2) 0 0;
+}
+
+.redact-model {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+
+.redact-model-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+}
+
+.redact-num {
+  display: inline-block;
+  min-width: 18px;
+  margin-right: var(--sp-2);
+  border-radius: var(--r-1);
+  background: var(--bg-active);
+  color: var(--fg);
+  font-size: var(--fs-s);
+  line-height: 18px;
+  text-align: center;
+}
+
+.redact-note {
+  margin-left: var(--sp-2);
+  color: var(--fg-faint);
+  font-size: var(--fs-s);
+}
+
+.redact-note[data-kind='error'] {
+  color: var(--danger);
+}

@@ -1,5 +1,5 @@
 // 상태에 넣지 않는 것(직렬화 안 되는 것): 렌더러 · 디코드 결과 · 진행 중 작업
-import type { DecodedImage, Renderer } from '../core/types'
+import type { DecodedImage, EditParams, Renderer } from '../core/types'
 
 const KEEP_DECODED = 2
 
@@ -10,6 +10,10 @@ interface Runtime {
   /** 최근 디코드 결과(문서 id → 그림). 쓴 차례대로 */
   decoded: Map<string, DecodedImage>
   loading: { id: string; ac: AbortController } | null
+  /** 가리기: 그 편집값의 가리기를 원본에 덮어 둔다(푸는 함수를 돌려준다). 작은 그림을 그릴 때 쓴다 */
+  holdSource?: (renderer: Renderer, params: EditParams) => Promise<() => void>
+  /** 작은 그림 다시 그리기(편집값이 안 바뀌어도 원본에 덮은 것이 바뀌었을 때) */
+  redrawThumb?: (id: string) => void
 }
 
 export const runtime: Runtime = {

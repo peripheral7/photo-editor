@@ -34,6 +34,7 @@ import {
   type ViewFlags,
   type ViewTransform,
 } from '../core/types'
+import { flipRedact, turnRedact } from '../redact/turn'
 import { t } from '../ui/i18n'
 import { CubeError, analyze, applyPatch, autoAdjust, decoder, parseCube, rawDetail, resolveParams } from './modules'
 import { idbAll, idbDelete, idbGet, idbPut, loadPrefs, savePrefs } from './persist'
@@ -179,7 +180,8 @@ export function mergeSettings(target: EditParams, source: EditParams, scope: Set
   const src = structuredClone(source)
   // 받은 틀을 대상 사진 크기에 다시 맞춘다
   const geometry = scope.geometry ? (size ? fitGeometry(src.geometry, size.width, size.height) : src.geometry) : target.geometry
-  return { ...src, geometry, masks: scope.masks ? src.masks : target.masks }
+  // 가리기는 사진마다 따로 — 다른 사진의 것을 가져오지 않는다
+  return { ...src, geometry, masks: scope.masks ? src.masks : target.masks, redact: target.redact }
 }
 
 const fitted = new WeakMap<Geometry, { width: number; height: number; out: Geometry }>()
@@ -384,26 +386,41 @@ export const useEditor = create<EditorState>()(
       if (thumbTimer) clearTimeout(thumbTimer)
       thumbTimer = setTimeout(() => {
         thumbTimer = null
-        const s = get()
-        const d = findDoc(id)
-        const r = runtime.renderer
-        if (!d || !r || s.currentId !== id || s.shownId !== id || d.status !== 'ready' || !r.hasImage()) return
-        try {
-          const data = r.renderThumb(resolveParams(s.exportParams(id), { linearSource: d.linearSource }), THUMB_EDGE)
-          void imageDataToUrl(data).then((url) => {
-            const now = findDoc(id)
-            if (!now) {
+        const usable = (): { d: Doc; r: NonNullable<typeof runtime.renderer> } | null => {
+          const s = get()
+          const d = findDoc(id)
+          const r = runtime.renderer
+          return !d || !r || s.currentId !== id || s.shownId !== id || d.status !== 'ready' || !r.hasImage() ? null : { d, r }
+        }
+        const first = usable()
+        if (!first) return
+        const params = get().exportParams(id)
+        // 가릴 곳은 「표시만」으로 보는 중에도 가린 모습으로 그린다
+        void (async () => {
+          let release: (() => void) | null = null
+          try {
+            if (runtime.holdSource && params.redact.some((x) => x.on)) release = await runtime.holdSource(first.r, params)
+            const now = usable()
+            if (!now) return
+            const data = now.r.renderThumb(resolveParams(params, { linearSource: now.d.linearSource }), THUMB_EDGE)
+            const url = await imageDataToUrl(data)
+            const doc = findDoc(id)
+            if (!doc) {
               URL.revokeObjectURL(url)
               return
             }
-            if (now.thumb) URL.revokeObjectURL(now.thumb)
+            if (doc.thumb) URL.revokeObjectURL(doc.thumb)
             patchDoc(id, { thumb: url })
-          })
-        } catch (err) {
-          console.warn('[작은 그림] 다시 그리기 실패', err)
-        }
+          } catch (err) {
+            console.warn('[작은 그림] 다시 그리기 실패', err)
+          } finally {
+            release?.()
+          }
+        })()
       }, THUMB_DELAY)
     }
+
+    runtime.redrawThumb = scheduleThumb
 
     const pushHistory = (d: Doc, entry: HistoryEntry): Pick<Doc, 'history' | 'historyIndex'> => {
       let history = [...d.history.slice(0, d.historyIndex + 1), entry]
@@ -927,13 +944,13 @@ export const useEditor = create<EditorState>()(
       // ───────── 기하 ─────────
 
       rotate90: (dir) => {
-        get().update((p) => ({ ...p, ...rotateView(p.geometry, p.masks, dir) }))
+        get().update((p) => ({ ...p, ...rotateView(p.geometry, p.masks, dir), redact: turnRedact(p.redact, dir) }))
         get().commit(L_ROTATE)
         set((s) => ({ view: { ...s.view, fit: true } }))
       },
 
       flip: (axis) => {
-        get().update((p) => ({ ...p, ...flipView(p.geometry, p.masks, axis) }))
+        get().update((p) => ({ ...p, ...flipView(p.geometry, p.masks, axis), redact: flipRedact(p.redact, axis) }))
         get().commit(L_FLIP)
       },
 
