@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { analyze, autoAdjust, predict, rawDetail } from '../../src/auto'
 import type { AnalysisImage, ImageMeta } from '../../src/core/types'
-import snow from './cases/snow-evening.json'
+import { existsSync, readFileSync } from 'node:fs'
 
 interface Case {
   width: number
@@ -23,10 +23,15 @@ function load(c: Case): { img: AnalysisImage; meta: ImageMeta } {
   return { img: { width: c.width, height: c.height, data }, meta }
 }
 
+// 실사진 자료 git 밖
+const SNOW = 'tests/assets/big/snow-evening.json'
+const snow: Case | null = existsSync(SNOW) ? (JSON.parse(readFileSync(SNOW, 'utf8')) as Case) : null
+
 describe('사용자가 정한 결과', () => {
   // 눈 오는 저녁: 「균형」이 중간 밝기를 조금 내리고 대비를 넓힌 쪽이 좋다(사용자 정함)
-  it('눈 오는 저녁 RAW — 균형은 조금 어둡게, 대비는 넓게', () => {
-    const { img, meta } = load(snow as Case)
+  it.skipIf(!snow)('눈 오는 저녁 RAW — 균형은 조금 어둡게, 대비는 넓게', () => {
+    if (!snow) return
+    const { img, meta } = load(snow)
     const stats = analyze(img, { meta, linearSource: true, whiteLevel: snow.whiteLevel })
     const before = predict(stats)
     const patch = autoAdjust(stats, 'balanced', { meta, linearSource: true })
