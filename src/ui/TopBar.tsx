@@ -2,6 +2,7 @@
 import { editor, useDoc, useEditor, useImageReady } from '../state'
 import { pickFiles } from './files'
 import { setLang, t, useLang } from './i18n'
+import { promptInstall, useCanInstall } from './install'
 import { Button, IconButton, Menu, type MenuItem } from './kit'
 import { AUTO_TOGGLE_KEY, autoConceptFor, conceptName, toggleAuto } from './panels/autoSession'
 import { MOD, resetWithUndo } from './shortcuts'
@@ -17,6 +18,8 @@ export function TopBar() {
   const split = useEditor((s) => s.flags.split !== null)
   const clipWarn = useEditor((s) => s.flags.clipWarn)
   const hasClip = useEditor((s) => s.clipboard !== null)
+  const canInstall = useCanInstall()
+  const install = (): void => void promptInstall()
   const autoOn = !!doc?.auto.concept
   const canAuto = ready && !!doc?.stats
   const autoLabel = autoOn ? `${t('자동조정 켜짐', 'Auto on')} · ${conceptName(autoConceptFor(doc))}` : t('자동조정 꺼짐', 'Auto off')
@@ -36,6 +39,7 @@ export function TopBar() {
     { id: 'lang', label: langLabel, icon: 'globe', onSelect: () => setLang(otherLang) },
     { id: 'keys', label: t('단축키', 'Shortcuts'), icon: 'keyboard', onSelect: () => s.openDialog('shortcuts') },
   ]
+  if (canInstall) more.push({ id: 'install', label: t('바탕화면에 설치', 'Install on desktop'), icon: 'install', onSelect: install })
 
   return (
     <header className="topbar">
@@ -73,6 +77,7 @@ export function TopBar() {
         <Button className="wide-only" variant="ghost" aria-label={t('English 로 바꾸기', '한국어로 바꾸기')} onClick={() => setLang(otherLang)}>
           {lang === 'ko' ? 'EN' : '한'}
         </Button>
+        {canInstall && <IconButton className="wide-only" icon="install" label={t('바탕화면에 설치', 'Install on desktop')} onClick={install} />}
         <IconButton className="wide-only" icon="keyboard" label={t('단축키', 'Shortcuts')} shortcut="?" onClick={() => s.openDialog('shortcuts')} />
         <Menu className="narrow-only" label={t('더 보기', 'More')} items={more} />
       </div>

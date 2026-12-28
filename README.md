@@ -35,6 +35,13 @@ npm run dev
 - 비공개 저장소는 GitHub 요금제에 따라 Pages 를 못 쓸 수도 있어요.
 - 다른 정적 호스팅에 올릴 때는 `dist/` 를 통째로 올리면 돼요.
 
+## 설치 · 가이드 · Claude 연결
+
+- 주소: https://peripheral7.github.io/photo-editor/ — Chrome · Edge 에서 「바탕화면에 설치」로 앱처럼 쓸 수 있고, 한 번 연 뒤에는 인터넷 없이도 열려요.
+- 사용 가이드: [public/guide.html](public/guide.html) (배포 주소의 `guide.html`). 가이드 문서만 글꼴을 CDN 에서 받아요.
+- Claude 에 연결(MCP): [mcp/README.md](mcp/README.md)
+- 개발 기록: [docs/README.md](docs/README.md)
+
 ## 되는 형식
 
 여는 형식:

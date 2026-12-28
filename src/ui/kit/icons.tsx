@@ -22,6 +22,7 @@ const ICONS = {
   paste: <path d="M7.5 4.5H6a1 1 0 0 0-1 1V16a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5.5a1 1 0 0 0-1-1h-1.5M7.5 3.5h5v2.5h-5z" />,
   preset: <path d="M6 3.5h8v13l-4-3-4 3z" />,
   export: <path d="M10 12.5V3M6.5 6.5 10 3l3.5 3.5M4 12v3.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V12" />,
+  install: <path d="M10 3v9.5M6.5 9 10 12.5 13.5 9M4 12v3.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V12" />,
   keyboard: <path d="M2.5 6h15v8.5h-15zM5.2 8.8h.6M8.1 8.8h.6M11 8.8h.6M14 8.8h.6M6.5 11.7h7" />,
   more: (
     <>

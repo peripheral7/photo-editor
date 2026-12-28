@@ -8,6 +8,10 @@ import './styles/app.css'
 import './styles/panels.css'
 import { editor, useEditor } from './state'
 import { App } from './ui/App'
+import { registerServiceWorker, watchInstall } from './ui/install'
+
+watchInstall()
+registerServiceWorker()
 
 // 시험용(개발 빌드에서만): window.__editor.getState()
 if (import.meta.env.DEV) {

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>현상실 사용 가이드</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+<style>
+  :root { --ink: #1b1b1d; --sub: #5b5d63; --line: #dcdde1; --soft: #f4f4f6; --accent: #b4541a; }
+  * { box-sizing: border-box; }
+  html { font-size: 16px; }
+  body { margin: 0; color: var(--ink); background: #fff; font-family: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; line-height: 1.7; word-break: keep-all; }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 40px; }
+  h1 { font-size: 2rem; line-height: 1.25; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .lead { color: var(--sub); margin: 0 0 32px; }
+  h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 20px; border-top: 2px solid var(--ink); letter-spacing: -0.01em; }
+  h3 { font-size: 1.05rem; margin: 28px 0 8px; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  a { color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.94rem; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; background: var(--soft); white-space: nowrap; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, "D2Coding", monospace; font-size: 0.88rem; }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--soft); padding: 12px 14px; border-radius: 8px; overflow-x: auto; line-height: 1.55; margin: 10px 0; }
+  pre code { background: none; padding: 0; }
+  .note { border-left: 3px solid var(--ink); background: var(--soft); padding: 10px 14px; margin: 14px 0; font-size: 0.95rem; }
+  nav ol { columns: 2; column-gap: 32px; font-size: 0.95rem; }
+  .actions { display: flex; gap: 8px; margin: 56px 0 0; padding-top: 20px; border-top: 1px solid var(--line); }
+  .actions button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+  .actions button.primary { background: var(--ink); color: #fff; }
+  footer { color: var(--sub); font-size: 0.85rem; margin-top: 16px; }
+  @media (max-width: 560px) { nav ol { columns: 1; } main { padding-top: 32px; } h1 { font-size: 1.6rem; } }
+  @media print {
+    @page { size: A4; margin: 16mm 15mm; }
+    html { font-size: 10.5pt; }
+    main { max-width: none; padding: 0; }
+    .actions { display: none; }
+    h2 { break-after: avoid; margin-top: 28px; }
+    h3 { break-after: avoid; }
+    table, pre, .note { break-inside: avoid; }
+    a { color: inherit; text-decoration: none; }
+    pre { white-space: pre-wrap; word-break: break-all; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>현상실 사용 가이드</h1>
+  <p class="lead">브라우저에서 도는 사진 편집기입니다. JPG · HEIF · RAW(NEF · DNG 등)를 열어 보정하고 내보냅니다. 사진은 내 컴퓨터 안에서만 처리되고 서버로 올라가지 않습니다.</p>
+
+  <nav>
+    <ol>
+      <li><a href="#start">바로 쓰기 · 바탕화면에 설치</a></li>
+      <li><a href="#flow">기본 흐름</a></li>
+      <li><a href="#auto">자동조정</a></li>
+      <li><a href="#geo">자르기 · 기울기 · 원근</a></li>
+      <li><a href="#looks">필터 · 그레인</a></li>
+      <li><a href="#redact">가리기</a></li>
+      <li><a href="#export">내보내기</a></li>
+      <li><a href="#mcp">Claude 에 연결해 쓰기(MCP)</a></li>
+      <li><a href="#spec">권장 사양</a></li>
+      <li><a href="#limits">알아 둘 한계</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="start">1. 바로 쓰기 · 바탕화면에 설치</h2>
+  <p>주소: <a href="https://peripheral7.github.io/photo-editor/">https://peripheral7.github.io/photo-editor/</a></p>
+  <p>주소를 열면 바로 쓸 수 있습니다. 앱처럼 따로 창으로 쓰려면 설치합니다. 한 번 연 뒤에는 인터넷이 없어도 열립니다.</p>
+  <table>
+    <tr><th>브라우저</th><th>설치 방법</th></tr>
+    <tr><td>Chrome · Edge (Windows · Mac)</td><td>화면의 「바탕화면에 설치」 단추 → 「설치」. 단추가 안 보이면 주소창 오른쪽의 설치 아이콘을 누릅니다.</td></tr>
+    <tr><td>Safari (Mac)</td><td>메뉴 「파일」 → 「Dock 에 추가」</td></tr>
+    <tr><td>iPhone · iPad</td><td>Safari 공유 단추 → 「홈 화면에 추가」</td></tr>
+    <tr><td>Android Chrome</td><td>「바탕화면에 설치」 단추 또는 메뉴 → 「앱 설치」</td></tr>
+    <tr><td>Firefox (PC)</td><td>설치는 지원하지 않습니다. 주소로 열어 씁니다.</td></tr>
+  </table>
+  <div class="note">Windows 에서는 설치한 앱이 시작 메뉴에 먼저 들어갑니다. 바탕화면 아이콘은 설치 창의 선택 항목에서 켜거나, 시작 메뉴의 앱을 바탕화면으로 끌어 만듭니다. 새 버전은 앱 창을 모두 닫았다 다시 열면 적용됩니다.</div>
+
+  <h2 id="flow">2. 기본 흐름</h2>
+  <ol>
+    <li>사진을 끌어다 놓거나 「사진 고르기」로 엽니다. 여러 장을 한 번에 열 수 있습니다.</li>
+    <li>오른쪽 패널에서 보정합니다. 모든 보정은 원본을 바꾸지 않고, 실행 취소로 되돌릴 수 있습니다.</li>
+    <li>「내보내기」로 저장합니다.</li>
+  </ol>
+  <p>RAW 는 처음에 미리보기가 먼저 뜨고, 현상이 끝나면 선명한 그림으로 바뀝니다.</p>
+
+  <h2 id="auto">3. 자동조정</h2>
+  <ul>
+    <li>자동조정 체크를 켜고 끄면서 걸기 전과 뒤를 바로 견줄 수 있습니다. 기본 콘셉트는 「균형」입니다.</li>
+    <li>콘셉트는 균형 · 선명하게 · 부드럽게 · 인물 · 풍경 · 음식 · 야경 · 필름 느낌 · 드라마틱 · 흑백 · 깨끗하게 · 역광 살리기 · 노을빛 가운데 고릅니다.</li>
+    <li>세기로 얼마나 걸지 정하고, 그 위에 슬라이더로 손 조정을 더할 수 있습니다.</li>
+    <li>자동조정은 사진에 따라 조금 어둡게 만들기도 합니다. 저녁 · 야경 사진의 분위기를 지키려는 동작입니다.</li>
+  </ul>
+
+  <h2 id="geo">4. 자르기 · 기울기 · 원근</h2>
+  <ul>
+    <li><b>자르기</b>: 비율(원본 · 1:1 · 4:5 · 3:2 · 16:9 등)을 고르거나 자유롭게 자릅니다.</li>
+    <li><b>기울기</b>: 슬라이더로 수평을 맞춥니다.</li>
+    <li><b>원근</b>: 세로 · 가로 슬라이더로 기울어 보이는 건물 선을 세웁니다.</li>
+    <li><b>자동 반듯하게</b>: 「수평만」과 「자동」이 있습니다. 「자동」은 기울기를 주로 맞추고 원근은 아주 약하게만 겁니다.</li>
+    <li><b>기준선</b>: 자동이 못 찾는 사진(안개 · 야경 등)은 반듯해야 할 선을 직접 그어 맞춥니다.</li>
+  </ul>
+
+  <h2 id="looks">5. 필터 · 그레인</h2>
+  <ul>
+    <li>필터는 컬러 · 필름 · 흑백 등 묶음별로 고르고, 세기를 조절합니다.</li>
+    <li>그레인은 양 · 크기 · 거칠기를 조절해 필름 알갱이를 얹습니다. 필터와 따로 켤 수 있습니다.</li>
+  </ul>
+
+  <h2 id="redact">6. 가리기</h2>
+  <p>「부분」 탭 맨 위에서 「가리기」를 고르고, 가릴 곳을 네모로 표시합니다.</p>
+  <table>
+    <tr><th>방식</th><th>결과</th><th>쓰는 때</th></tr>
+    <tr><td>메우기 (기본)</td><td>주변 색과 결로 자연스럽게 채움</td><td>작은 간판 · 글자</td></tr>
+    <tr><td>모델로 메우기</td><td>학습 모델이 주변을 이어 그림</td><td>배경이 복잡한 곳. 느림</td></tr>
+    <tr><td>흐림 · 모자이크</td><td>가린 티가 남</td><td>가렸다는 것을 보여 줘도 될 때</td></tr>
+    <tr><td>단색</td><td>한 색으로 덮음</td><td>확실히 지울 때</td></tr>
+  </table>
+  <ul>
+    <li>「모델로 메우기」는 「모델 받기 208MB」를 눌러야 내려받습니다. 한 번 받으면 브라우저에 저장됩니다.</li>
+    <li>화면에서 「표시만」으로 보고 있어도 내보낸 파일은 가려집니다.</li>
+    <li>네모가 붙거나 겹치면 뒤에 그린 네모가 위를 덮습니다.</li>
+  </ul>
+
+  <h2 id="export">7. 내보내기</h2>
+  <ul>
+    <li><b>형식</b>: JPEG · PNG · WebP, 품질 조절</li>
+    <li><b>크기</b>: 원본 그대로, 긴 변 · 너비 · 높이 화소 지정, 비율(%), 고정 화소(가로×세로)</li>
+    <li><b>위치 정보 빼기</b>: 기본으로 체크돼 있습니다. 풀면 촬영 위치가 파일에 남습니다.</li>
+    <li>마지막에 쓴 값이 기억되고, 자주 쓰는 설정은 이름을 붙여 저장하거나 지울 수 있습니다.</li>
+  </ul>
+
+  <h2 id="mcp">8. Claude 에 연결해 쓰기(MCP)</h2>
+  <p>내 컴퓨터에 작은 프로그램을 설치하면, Claude 에게 말로 시켜 폴더의 사진을 자동조정하고 내보낼 수 있습니다. 처리는 내 컴퓨터에서 하고 사진은 밖으로 나가지 않습니다(Claude 에게 미리보기를 보여 달라고 하면 그 축소 그림은 대화로 전달됩니다).</p>
+
+  <h3>준비물</h3>
+  <ul>
+    <li><a href="https://nodejs.org/">Node.js</a> 20 이상</li>
+    <li>편집기 소스: <a href="https://github.com/peripheral7/photo-editor/archive/refs/heads/main.zip">ZIP 내려받기</a> 후 바탕화면에 압축을 풉니다. 풀린 폴더 이름은 <code>photo-editor-main</code> 입니다.</li>
+    <li>Claude Desktop 또는 Claude Code</li>
+  </ul>
+
+  <h3>설치 (한 번만)</h3>
+  <p>터미널(Windows 는 PowerShell)에서 차례로 실행합니다.</p>
+<pre><code>cd $HOME\Desktop\photo-editor-main
+npm install
+cd mcp
+npm run setup</code></pre>
+  <p>Mac 은 첫 줄만 <code>cd ~/Desktop/photo-editor-main</code> 입니다. <code>npm run setup</code> 은 필요한 부품과 전용 브라우저(Chromium)를 받고 엔진을 빌드합니다.</p>
+
+  <h3>Claude Desktop 에 연결</h3>
+  <p>설정 → 개발자 → 「구성 편집」으로 <code>claude_desktop_config.json</code> 을 열고 아래를 넣은 뒤 앱을 다시 켭니다. <code>me</code> 는 내 사용자 이름으로 바꿉니다.</p>
+<pre><code>{
+  "mcpServers": {
+    "hyeonsangsil": {
+      "command": "node",
+      "args": ["C:\\Users\\me\\Desktop\\photo-editor-main\\mcp\\server.mjs"],
+      "env": { "HYEONSANGSIL_ROOTS": "C:\\Users\\me\\Pictures" }
+    }
+  }
+}</code></pre>
+  <p>Mac 은 경로를 <code>/Users/me/Desktop/photo-editor-main/mcp/server.mjs</code>, <code>/Users/me/Pictures</code> 로 씁니다.</p>
+
+  <h3>Claude Code 에 연결</h3>
+<pre><code>claude mcp add --scope user --env HYEONSANGSIL_ROOTS=C:\Users\me\Pictures hyeonsangsil -- node C:\Users\me\Desktop\photo-editor-main\mcp\server.mjs</code></pre>
+
+  <div class="note"><code>HYEONSANGSIL_ROOTS</code> 는 읽고 쓸 수 있는 폴더를 정합니다. 여러 개면 Windows 는 <code>;</code>, Mac 은 <code>:</code> 로 잇습니다. 비워 두면 폴더 제한이 없으니 사진 폴더만 적어 두기를 권합니다.</div>
+
+  <h3>할 수 있는 일</h3>
+  <table>
+    <tr><th>도구</th><th>하는 일</th></tr>
+    <tr><td><code>list_options</code></td><td>자동조정 콘셉트 · 필터 · 내보내기 형식과 크기 방식 목록</td></tr>
+    <tr><td><code>inspect_photo</code></td><td>크기 · 형식 · 촬영 정보 · 위치 정보 유무(좌표는 알려 주지 않음) · 밝기 분포</td></tr>
+    <tr><td><code>preview_photo</code></td><td>설정을 건 결과를 작은 그림으로 Claude 에게 보여 줌</td></tr>
+    <tr><td><code>edit_photo</code></td><td>자동조정 · 필터 · 손 조정 · 그레인 · 돌리기 · 기울기 · 원근 · 비율 자르기 뒤 저장</td></tr>
+    <tr><td><code>batch_edit</code></td><td>여러 장 또는 폴더를 같은 설정으로 처리</td></tr>
+  </table>
+
+  <h3>시키는 말 예시</h3>
+  <ul>
+    <li>「Pictures\여행 폴더의 NEF 를 전부 균형으로 자동조정해서 긴 변 2000 JPEG 로 내보내 줘」</li>
+    <li>「이 사진 정보 보고 어울리는 콘셉트 두 개로 미리보기 보여 줘」</li>
+    <li>「수평 맞추고 4:5 로 잘라서 필름 필터 60% 로 저장해 줘」</li>
+  </ul>
+  <ul>
+    <li>원본은 덮어쓰지 않습니다. 결과는 원본 옆에 <code>이름_edit.jpg</code> 로 저장되고, 이미 있으면 번호가 붙습니다.</li>
+    <li>위치 정보는 따로 말하지 않으면 빼고 저장합니다.</li>
+    <li>가리기 · 부분 보정 · 곡선은 MCP 로는 못 합니다. 편집기 화면에서 합니다.</li>
+    <li>편집기를 새 버전으로 받으면 <code>mcp</code> 폴더에서 <code>npm run build</code> 를 다시 돌립니다.</li>
+  </ul>
+
+  <h2 id="spec">9. 권장 사양</h2>
+  <table>
+    <tr><th>쓰임</th><th>권장</th></tr>
+    <tr><td>JPG · HEIF 보정</td><td>최근 5년 안의 컴퓨터 · 휴대폰이면 충분</td></tr>
+    <tr><td>RAW (2400만 화소)</td><td>메모리 8GB 이상</td></tr>
+    <tr><td>모델로 메우기</td><td>메모리 8GB 이상. 내려받기 208MB</td></tr>
+  </table>
+  <p>모델로 메우기를 CPU 4코어 · 메모리 16GB · 그래픽 카드 없는 컴퓨터에서 잰 값입니다: 준비 11~19초(페이지를 열 때마다 한 번), 한 곳 메우기 21~29초, 추가 메모리 0.9~1.2GB. 그래픽 카드가 있는 컴퓨터와 휴대폰에서는 재지 못했습니다.</p>
+
+  <h2 id="limits">10. 알아 둘 한계</h2>
+  <ul>
+    <li>실제 그래픽 카드, Safari, Firefox, 휴대폰에서는 시험하지 못했습니다. 문제가 보이면 Chrome 이나 Edge 로 열어 보세요.</li>
+    <li>ISO 가 아주 높은 RAW 는 가장 어두운 곳에 자홍 기운이 남을 수 있습니다.</li>
+    <li>「부드럽게」 · 「필름 느낌」 콘셉트는 저녁 사진을 꽤 밝게 만듭니다. 분위기를 지키려면 「균형」이나 「야경」을 씁니다.</li>
+    <li>모델로 메우기는 새로 고친 뒤 한 곳씩 다시 계산합니다. 그동안에는 모델 없는 메우기로 가려져 있습니다.</li>
+    <li>MCP 연결은 리눅스에서 시험했습니다. Windows · Mac 과 Claude Desktop 의 실제 연결은 확인하지 못했습니다.</li>
+  </ul>
+
+  <div class="actions">
+    <button class="primary" onclick="window.print()">PDF 로 저장</button>
+    <button onclick="window.print()">인쇄</button>
+  </div>
+  <footer>PDF 로 저장하려면 인쇄 창의 대상에서 「PDF 로 저장」을 고릅니다.</footer>
+</main>
+</body>
+</html>

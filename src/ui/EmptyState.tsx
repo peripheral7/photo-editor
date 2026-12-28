@@ -1,6 +1,7 @@
 // 빈 화면: 끌어다 놓기 · 고르기 · 붙여넣기 안내와 지원 형식
 import { pickFiles } from './files'
 import { t } from './i18n'
+import { promptInstall, useCanInstall } from './install'
 import { Button } from './kit'
 import { MOD } from './shortcuts'
 
@@ -10,6 +11,7 @@ const PLAIN_FORMATS = 'JPG · PNG · WebP · AVIF · HEIC · TIFF'
 export const LICENSES_URL = `${import.meta.env.BASE_URL}licenses.txt`
 
 export function EmptyState() {
+  const canInstall = useCanInstall()
   return (
     <div className="empty">
       <div className="empty-box">
@@ -18,6 +20,11 @@ export function EmptyState() {
         <Button variant="primary" icon="open" onClick={() => pickFiles()}>
           {t('사진 고르기', 'Choose photos')}
         </Button>
+        {canInstall && (
+          <Button variant="ghost" icon="install" data-tip={t('앱처럼 따로 열고, 인터넷 없이도 써요', 'Opens like an app and works offline')} onClick={() => void promptInstall()}>
+            {t('바탕화면에 설치', 'Install on desktop')}
+          </Button>
+        )}
         <dl className="empty-formats">
           <div>
             <dt>RAW</dt>

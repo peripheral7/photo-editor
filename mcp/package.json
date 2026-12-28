@@ -1,0 +1,23 @@
+{
+  "name": "hyeonsangsil-mcp",
+  "private": true,
+  "version": "0.1.0",
+  "license": "UNLICENSED",
+  "author": "Magpie Labs Co., Ltd.",
+  "description": "현상실 편집 엔진을 Claude 에 연결하는 로컬 stdio MCP 서버",
+  "type": "module",
+  "bin": { "hyeonsangsil-mcp": "server.mjs" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "setup": "npm --prefix .. install && npm install && npx playwright install chromium && npm run build",
+    "build": "node ../node_modules/vite/bin/vite.js build --config vite.config.ts",
+    "typecheck": "node ../node_modules/typescript/bin/tsc -p tsconfig.json",
+    "start": "node server.mjs",
+    "test": "node test/smoke.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "playwright": "1.63.0",
+    "zod": "^4.6.7"
+  }
+}
