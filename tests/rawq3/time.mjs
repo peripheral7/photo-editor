@@ -2,7 +2,7 @@
 import { join } from 'node:path'
 import { BIG_DNG, SET } from './paths.mjs'
 
-const FILES = (process.env.FILES ?? '2.NEF,6.NEF,0-MCG_4583.NEF,2.NEF,6.NEF,big.dng').split(',')
+const FILES = (process.env.FILES ?? '2.NEF,6.NEF,0-sample.NEF,2.NEF,6.NEF,big.dng').split(',')
 
 export default async (ctx) => {
   await ctx.ev(`import('/src/auto/index.ts').then((m) => { window.__auto = m })`)

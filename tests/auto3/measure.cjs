@@ -7,8 +7,8 @@ const L = require('../integrate2/lib.cjs')
 const URL = 'http://localhost:5341/'
 const OUT = path.join(L.ROOT, 'tests', 'out', 'auto3')
 const BIG = path.join(L.ASSETS, 'big')
-const FILES = ['MCG_4583.NEF', 'set/1.NEF', 'set/2.NEF', 'set/3.NEF', 'set/4.NEF', 'set/5.NEF', 'set/6.NEF']
-const SHEET = ['MCG_4583.NEF', 'set/5.NEF', 'set/6.NEF']
+const FILES = ['sample.NEF', 'set/1.NEF', 'set/2.NEF', 'set/3.NEF', 'set/4.NEF', 'set/5.NEF', 'set/6.NEF']
+const SHEET = ['sample.NEF', 'set/5.NEF', 'set/6.NEF']
 const label = process.argv[2] || 'now'
 const wantSheet = process.argv[3] === 'sheet'
 

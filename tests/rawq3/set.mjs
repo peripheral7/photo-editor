@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { SET } from './paths.mjs'
 
 const SPOTS = {
-  '0-MCG_4583': [{ n: 'flat', cx: 0.15, cy: 0.15 }, { n: 'detail', cx: 0.47, cy: 0.37 }],
+  '0-sample': [{ n: 'flat', cx: 0.15, cy: 0.15 }, { n: 'detail', cx: 0.47, cy: 0.37 }],
   1: [{ n: 'flat', cx: 0.75, cy: 0.3 }, { n: 'detail', cx: 0.3, cy: 0.45 }],
   2: [{ n: 'flat', cx: 0.3, cy: 0.15 }, { n: 'detail', cx: 0.67, cy: 0.65 }],
   3: [{ n: 'flat', cx: 0.1, cy: 0.5 }, { n: 'detail', cx: 0.75, cy: 0.6 }],

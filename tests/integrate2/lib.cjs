@@ -7,7 +7,7 @@ const { chromium } = require('playwright')
 const ROOT = path.join(__dirname, '..', '..')
 const OUT = path.join(ROOT, 'tests', 'out', 'integrate2')
 const ASSETS = path.join(ROOT, 'tests', 'assets')
-const FILES = { scene: path.join(ASSETS, 'scene.jpg'), nef: path.join(ASSETS, 'big', 'MCG_4583.NEF') }
+const FILES = { scene: path.join(ASSETS, 'scene.jpg'), nef: path.join(ASSETS, 'big', 'sample.NEF') }
 
 const results = []
 const check = (name, ok, detail = '') => {

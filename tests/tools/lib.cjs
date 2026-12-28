@@ -8,7 +8,7 @@ const ROOT = path.join(__dirname, '..', '..')
 const OUT = path.join(ROOT, 'tests', 'out', 'tools')
 const URL = process.env.TOOLS_URL || 'http://localhost:5227/'
 const SIZES = { 1600: { width: 1600, height: 1000 }, 1200: { width: 1200, height: 800 }, 375: { width: 375, height: 760 } }
-const FILES = { scene: path.join(L.ASSETS, 'scene.jpg'), nef: path.join(L.ASSETS, 'big', 'MCG_4583.NEF') }
+const FILES = { scene: path.join(L.ASSETS, 'scene.jpg'), nef: path.join(L.ASSETS, 'big', 'sample.NEF') }
 
 async function start(width, fileKey) {
   fs.mkdirSync(OUT, { recursive: true })

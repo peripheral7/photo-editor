@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const L = require('./lib.cjs')
 const { check, f3 } = L
 const URL = process.env.INT_URL || 'http://localhost:5195/'
-const NEF = process.env.INT_NEF || path.join(L.ASSETS, 'big', 'MCG_4583.NEF')
+const NEF = process.env.INT_NEF || path.join(L.ASSETS, 'big', 'sample.NEF')
 
 ;(async () => {
   const { browser, page, errors } = await L.boot(URL)

@@ -7,7 +7,7 @@ OUT = Path(__file__).resolve().parents[1] / 'out' / 'auto3'
 a, b = sys.argv[1], sys.argv[2]
 ja, jb = json.load(open(OUT / f'{a}.json')), json.load(open(OUT / f'{b}.json'))
 CW, COLS, PAD, LAB = 300, 7, 6, 30
-for key in ('MCG_4583', '5', '6'):
+for key in ('sample', '5', '6'):
     ids = ['base'] + list(ja[key]['concepts'].keys())
     sample = Image.open(OUT / a / f'{key}-base.jpg')
     ch = round(CW * sample.height / sample.width)

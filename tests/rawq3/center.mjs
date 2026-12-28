@@ -2,7 +2,7 @@
 import { join } from 'node:path'
 import { ASSETS, BIG_DNG, SET } from './paths.mjs'
 
-const FILES = (process.env.FILES ?? '2.NEF,6.NEF,0-MCG_4583.NEF,big.dng,scene.dng,ramp.dng').split(',')
+const FILES = (process.env.FILES ?? '2.NEF,6.NEF,0-sample.NEF,big.dng,scene.dng,ramp.dng').split(',')
 
 export default async (ctx) => {
   const out = {}

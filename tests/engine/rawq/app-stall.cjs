@@ -6,7 +6,7 @@ const { chromium } = require('playwright')
 
 const ROOT = path.join(__dirname, '..', '..', '..')
 const URL = process.env.APP_URL || 'http://localhost:5197/'
-const files = process.argv.slice(2).length ? process.argv.slice(2) : [path.join(ROOT, 'tests/assets/big/MCG_4583.NEF'), path.join(ROOT, 'tests/assets/big/big.dng')]
+const files = process.argv.slice(2).length ? process.argv.slice(2) : [path.join(ROOT, 'tests/assets/big/sample.NEF'), path.join(ROOT, 'tests/assets/big/big.dng')]
 
 ;(async () => {
   const browser = await chromium.launch()

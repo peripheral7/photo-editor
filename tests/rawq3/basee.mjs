@@ -2,7 +2,7 @@
 import { join } from 'node:path'
 import { BIG, SET } from './paths.mjs'
 
-const FILES = [join(BIG, 'MCG_4583.NEF'), ...['1', '2', '3', '4', '5', '6'].map((n) => join(SET, `${n}.NEF`))]
+const FILES = [join(BIG, 'sample.NEF'), ...['1', '2', '3', '4', '5', '6'].map((n) => join(SET, `${n}.NEF`))]
 
 export default async (ctx) => {
   const out = {}

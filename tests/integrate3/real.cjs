@@ -1,6 +1,6 @@
 // 3차 통합 — 실사진 흐름: 열기 → 자동 「균형」 → 자동 반듯하게(5 는 기준선) → 그레인 20 · 색 알갱이 → JPEG 긴 변 2048
 //   node node_modules/.bin/vite --config tests/integrate3/vite.config.ts
-//   node tests/integrate3/real.cjs [0-MCG_4583 1 2 …]
+//   node tests/integrate3/real.cjs [0-sample 1 2 …]
 // 결과는 tests/out/integrate3/(git 제외). 사진은 사용자 것이라 밖으로 안 나간다
 const path = require('node:path')
 const fs = require('node:fs')
@@ -9,7 +9,7 @@ process.env.TOOLS_URL = process.env.INT3_URL || 'http://localhost:5313/'
 const T = require('../tools/lib.cjs')
 const OUT = path.join(T.ROOT, 'tests', 'out', 'integrate3')
 const SET = path.join(T.ASSETS, 'big', 'set')
-const names = process.argv.slice(2).length ? process.argv.slice(2) : ['0-MCG_4583', '1', '2', '3', '4', '5', '6']
+const names = process.argv.slice(2).length ? process.argv.slice(2) : ['0-sample', '1', '2', '3', '4', '5', '6']
 // 도로 사진 기준선 — 계약서 8-5, 미리보기 1339×2005 화소
 const ROAD = { W: 1339, H: 2005, v: [[50, 250, 98, 505], [25, 465, 62, 615], [95, 665, 130, 845]], h: [[665, 1100, 1240, 1045], [680, 1250, 1250, 1180]] }
 const info = (file) => JSON.parse(execFileSync('python3', [path.join(T.ROOT, 'tests', 'export', 'inspect.py'), 'info', file], { encoding: 'utf8' }))[0]

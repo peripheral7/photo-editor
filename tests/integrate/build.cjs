@@ -7,7 +7,7 @@ const { chromium } = require('playwright')
 const L = require('./lib.cjs')
 const { check, f3 } = L
 const URL = process.env.INT_BUILD_URL || 'http://localhost:5196/'
-const NEF = path.join(L.ASSETS, 'big', 'MCG_4583.NEF')
+const NEF = path.join(L.ASSETS, 'big', 'sample.NEF')
 
 ;(async () => {
   fs.mkdirSync(L.OUT, { recursive: true })

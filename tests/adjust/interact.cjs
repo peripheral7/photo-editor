@@ -8,7 +8,7 @@ const { chromium } = require('playwright')
 const URL = process.env.ADJUST_URL || 'http://localhost:5207/'
 const OUT = path.join(__dirname, '..', 'out', 'adjust')
 const SCENE = path.join(__dirname, '..', 'assets', 'scene.jpg')
-const NEF = path.join(__dirname, '..', 'assets', 'big', 'MCG_4583.NEF')
+const NEF = path.join(__dirname, '..', 'assets', 'big', 'sample.NEF')
 const SECTIONS = ['adj-wb', 'adj-light', 'adj-curve', 'adj-color', 'adj-hsl', 'adj-grading', 'adj-mono', 'adj-texture', 'adj-detail', 'adj-effects']
 
 const results = []

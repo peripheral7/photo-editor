@@ -1,6 +1,6 @@
 // 배포 모양 확인: 빌드 결과를 하위 경로(/photo-editor/)로 서빙해 워커 · wasm · 글꼴 · 고지 파일이 제대로 읽히는지 본다
 //   npm run build   →   node tests/export/pages.cjs [dist 폴더] [RAW 파일]
-//   (기본 dist/ · tests/assets/big/MCG_4583.NEF — 없으면 tests/decode/assets/scene.dng)
+//   (기본 dist/ · tests/assets/big/sample.NEF — 없으면 tests/decode/assets/scene.dng)
 // 빌드에는 시험용 창구(window.__editor)가 없어 화면만으로 본다. 결과: tests/out/export/pages/*
 const path = require('node:path')
 const fs = require('node:fs')
@@ -10,7 +10,7 @@ const { chromium } = require('playwright')
 
 const ROOT = path.join(__dirname, '..', '..')
 const DIST = path.resolve(process.argv[2] || path.join(ROOT, 'dist'))
-const BIG = path.join(ROOT, 'tests', 'assets', 'big', 'MCG_4583.NEF')
+const BIG = path.join(ROOT, 'tests', 'assets', 'big', 'sample.NEF')
 const RAW = process.argv[3] || (fs.existsSync(BIG) ? BIG : path.join(ROOT, 'tests', 'decode', 'assets', 'scene.dng'))
 const OUT = path.join(ROOT, 'tests', 'out', 'export', 'pages')
 const SUB = '/photo-editor/'

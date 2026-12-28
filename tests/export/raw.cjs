@@ -1,6 +1,6 @@
 // 진짜 RAW 로 내보내기 확인: 크기 · EXIF(촬영 정보로 새로 씀) · 걸린 시간 · 화면 멈춤 · 30% 미만 축소의 세부
 //   npx vite --config tests/export/vite.config.ts &
-//   node tests/export/raw.cjs [RAW 파일]        (기본 tests/assets/big/MCG_4583.NEF — git 제외. 없으면 건너뛴다)
+//   node tests/export/raw.cjs [RAW 파일]        (기본 tests/assets/big/sample.NEF — git 제외. 없으면 건너뛴다)
 // 결과 파일은 EXPORT_RAW_OUT(기본 tests/out/export/raw, git 제외)에 둔다
 const path = require('node:path')
 const fs = require('node:fs')
@@ -9,7 +9,7 @@ const { chromium } = require('playwright')
 
 const URL = process.env.EXPORT_URL || 'http://localhost:5197/'
 const ROOT = path.join(__dirname, '..', '..')
-const RAW = process.argv[2] || path.join(ROOT, 'tests', 'assets', 'big', 'MCG_4583.NEF')
+const RAW = process.argv[2] || path.join(ROOT, 'tests', 'assets', 'big', 'sample.NEF')
 const FILES = process.env.EXPORT_RAW_OUT || path.join(ROOT, 'tests', 'out', 'export', 'raw')
 const INSPECT = path.join(__dirname, 'inspect.py')
 const KEY = 'hyeonsangsil.export'
