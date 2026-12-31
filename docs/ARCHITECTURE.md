@@ -161,7 +161,7 @@ renderer.readAnalysis(256) → analyze(img, { meta, linearSource, whiteLevel }) 
 - 컨셉 13개(`concepts.ts`)는 바탕 보정 위에 성격을 더한다. 양은 분석값에 따라 달라진다.
 - 결과는 톤 구역을 늘 전부 채워서 낸다(컨셉을 바꿔도 앞 컨셉의 값이 남지 않게). `effects.grainColor` 만 뺀다.
 - 어두운 장면 상한: `scores.dusk` = 중간 밝기가 낮음 × 밝은 화소가 적음 × 장면 밝기의 증거(EXIF 로 어림한 EV100. `DUSK_EV` 8.5 아래면 저녁 · 실내, 11.5 위면 낮의 노출 실수). 촬영값이 없으면 어두운 장면으로 본다(`DUSK_UNKNOWN`). `dusk` 만큼 노출 올림 · 목표 밝기 · 대비 · 끝점에 상한이 걸린다(`TONE.DUSK_*`).
-- 화면 쪽(`src/ui/panels/autoSession.ts`): `toggleAuto` · `applyAuto`. 「자동이 넣은 값과 다른 칸 = 사용자가 고친 값」으로 보고 끌 때 · 컨셉을 바꿀 때 남긴다. 끌 때 남긴 값은 문서별로 기억해 다시 켜면 자동 위에 얹는다(세션 안에서만).
+- 화면 쪽(`src/ui/panels/autoSession.ts`): `toggleAuto` · `applyAuto`. 「자동이 넣은 값과 다른 칸 = 사용자가 고친 값」으로 보고 끌 때 · 컨셉을 바꿀 때 남긴다. 끌 때 남긴 값은 문서별로 기억해 다시 켜면 자동 위에 더한다(세션 안에서만).
 
 ### 자동 반듯하게 · 기준선 (`src/auto/upright.ts`)
 

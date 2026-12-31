@@ -4,7 +4,7 @@ Claude(Claude Desktop · Claude Code)에 연결해 「이 폴더의 NEF 를 균�
 
 ## 설치
 
-Node 20 이상이 필요해요. 저장소 뿌리와 `mcp/` 두 곳에 설치해요(엔진이 앱 소스 `../src` 를 그대로 묶어요).
+Node 20 이상이 필요해요. 저장소 맨 위 폴더와 `mcp/` 두 곳에 설치해요(엔진이 앱 소스 `../src` 를 그대로 묶어요).
 
 ```bash
 cd photo-editor
@@ -19,7 +19,9 @@ npm run build                    # 엔진 쪽을 mcp/dist 로 묶기
 
 ## 연결
 
-**Claude Desktop** — 설정 → 개발자 → 구성 편집에서 `claude_desktop_config.json` 에 더하고 앱을 다시 켜요.
+### Claude Desktop
+
+설정 → 개발자 → 구성 편집을 눌러 `claude_desktop_config.json` 에 아래 내용을 더하고 앱을 다시 켜요.
 
 ```json
 {
@@ -35,7 +37,7 @@ npm run build                    # 엔진 쪽을 mcp/dist 로 묶기
 
 macOS 는 `"args": ["/Users/me/photo-editor/mcp/server.mjs"]`, `"HYEONSANGSIL_ROOTS": "/Users/me/Pictures:/Volumes/Photos"`.
 
-**Claude Code**
+### Claude Code
 
 ```bash
 # macOS · Linux
@@ -88,5 +90,5 @@ claude mcp add --scope user --env HYEONSANGSIL_ROOTS=C:\Users\me\Pictures hyeons
 ## 시험
 
 ```bash
-npm test   # test/smoke.mjs — 서버를 띄워 도구를 불러 보고 결과 파일을 검사(결과는 test/out/)
+npm test   # test/smoke.mjs: 서버를 띄워 도구를 불러 보고 결과 파일을 검사(결과는 test/out/)
 ```

@@ -2,7 +2,7 @@
 
 [목차](README.md) · 무엇을 지키는 시험인지는 [DEVLOG.md](DEVLOG.md) · 구조는 [ARCHITECTURE.md](ARCHITECTURE.md) · 못 잰 것은 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)
 
-시험은 두 갈래다.
+시험은 두 종류다.
 
 1. **vitest**(`tests/**/*.test.ts`) — 순수 계산과, 스스로 브라우저를 띄우는 엔진 시험. `npm test` 한 줄.
 2. **브라우저 흐름 스크립트**(`tests/*/*.cjs` · `*.mjs`) — 개발 서버를 따로 띄워 놓고 Playwright(헤드리스 Chromium)로 앱을 진짜로 누른다. 스크립트마다 `ok` / `FAIL` 줄을 찍고 실패가 있으면 종료 코드 1.
@@ -57,7 +57,7 @@ npx vite build          # tsc 를 포함한 npm run build 도 같다
 | 저녁 눈 RAW(2,400만 화소 NEF 한 장) | 대부분의 「nef」 흐름이 여는 기준 사진. 파일 이름은 `tests/integrate2/lib.cjs` 의 `FILES.nef` · `tests/engine/rawq/paths.mjs` 의 `NEF` | 「nef」 인자를 준 흐름을 못 돌린다. `tests/export/pages.cjs` · `raw.cjs` 는 합성 DNG 로 대신하거나 건너뛴다 |
 | `set/` 의 실사진 묶음(`0-…` · `1` ~ `7` 의 NEF 와 `.prev.jpg`) | 저녁~밤 RAW. `7` 은 기준 사진과 같은 파일이다 | `tests/integrate3/real.cjs` · `tests/crop3/run.cjs 4\|5` · `tests/redact/real*.cjs` · `tests/auto3/measure.cjs` · `tests/upright/run.cjs` · `tests/geo/run.cjs` · `tests/rawq3/` 를 못 돌린다 |
 | `snow-evening.json` | 기준 사진의 128×85 분석 그림(88KB) | `tests/auto/cases.test.ts` 가 건너뛴다 |
-| `boxes.json` | 실사진 한 장에서 가릴 곳의 네모 목록 | **개발 폴더에도 없었다**(개발 때는 임시 폴더의 것을 `REDACT_BOXES` 로 가리켰다). `tests/redact/model.cjs 6` · `real.cjs` · `real4.cjs` 는 이 파일이 있어야 돈다. 꼴: `[{ "n": 번호, "box": [x0, y0, x1, y1], "what": 메모 }]`, 좌표는 너비 2000 화소 기준 |
+| `boxes.json` | 실사진 한 장에서 가릴 곳의 네모 목록 | **개발 폴더에도 없었다**(개발 때는 임시 폴더의 것을 `REDACT_BOXES` 로 가리켰다). `tests/redact/model.cjs 6` · `real.cjs` · `real4.cjs` 는 이 파일이 있어야 돈다. 형태: `[{ "n": 번호, "box": [x0, y0, x1, y1], "what": 메모 }]`, 좌표는 너비 2000 화소 기준 |
 | `big.dng`(92MB) · `big.jpg` | 4,500만 화소 합성 파일. 사용자 사진이 아니다 | `python3 tests/decode/make-assets.py --big` 로 만든다 |
 
 - 추적되는 합성 자료: `tests/assets/scene.jpg` · `scene.png`, `tests/decode/assets/`(DNG · HEIC · TIFF · 가짜 그릇 21개), `tests/engine/assets/`, `tests/export/assets/gps-*.jpg`(GPS 가 든 합성 JPEG).
@@ -90,7 +90,7 @@ node tests/<이름>/<스크립트>.cjs [인자]                               # 
 | `tests/integrate3/` | 5313 | `INT3_URL` | `autotoggle.cjs` 자동조정 체크 · `real.cjs [사진…]` 실사진 흐름(`FULL=1` 원본 크기) · `screens.cjs` |
 | `tests/fix3/` | 5343 | 위 변수들 | 3차 고침 확인용 서버 설정만 있다. 다른 묶음의 스크립트를 이 주소로 돌렸다 |
 | `tests/rawq3/` · `tests/engine/rawq/` | 스스로 띄움(5396 · 5196), 앱 서버 5397 · 5197 | `FILES` · `PED` · `NR` · `EV` · `EVS` · `RAWQ_FILE` | `node tests/rawq3/run.mjs <작업 파일.mjs>` 진짜 RAW 를 엔진 시험 페이지에서 풀어 수치 · 그림(받침 · 검은 점 · 노이즈 · 시간) |
-| `tests/auto/engine-check/` | 스스로 띄움 | — | `node tests/auto/engine-check/run.mjs` 자동의 예측 모델과 엔진 결과가 맞는지(p50 어긋남 0.02 안) |
+| `tests/auto/engine-check/` | 스스로 띄움 | — | `node tests/auto/engine-check/run.mjs` 자동의 예측 모델과 엔진 결과가 맞는지(p50 차이 0.02 안) |
 | `tests/real/` | 5199 | — | 1차 때 실사진 탐색용 |
 | `tests/redact/` | 5331(`REDACT_PORT`) | `REDACT_URL` | 아래 4절 |
 
@@ -138,7 +138,7 @@ node tests/redact/real4.cjs [fill|model] # 실사진(boxes.json 필요)
 
 - **같은 포트를 쓰는 묶음.** `tests/shell`(5193) ↔ `tests/decode` 빌드 preview(5193). `tests/decode` 개발(5192) ↔ 엔진 vitest(5192 — 비어 있지 않으면 다른 포트로 간다). `tests/export`(5197) ↔ `tests/engine/rawq/vite.app.config.mjs`(5197). `tests/integrate` 빌드(5196) ↔ `tests/engine/rawq/run.mjs`(5196). 대부분 `strictPort: true` 라 겹치면 서버가 안 뜬다.
 - **같은 캐시 폴더.** 서버마다 `cacheDir` 가 따로다(`node_modules/.vite-<이름>`). 본 설정(`vite.config.ts`)을 여러 개 띄울 때는 `PHOTO_VITE_CACHE` 로 나눈다.
-- **시간을 재는 시험.** 4코어에서 다른 무거운 일과 같이 돌리면 숫자가 크게 흔들린다(모델 추론 22초 → 34초, RAW 내보내기 10초 → 18초). 시간 · 프레임 틈 · 메모리를 재는 것(`model.cjs` · `queue.cjs` · `rawq3/time.mjs` · `ENGINE_PERF` · `integrate2/interactive.cjs`)은 혼자 돌린다.
+- **시간을 재는 시험.** 4코어에서 다른 무거운 일과 같이 돌리면 숫자가 크게 흔들린다(모델 추론 22초 → 34초, RAW 내보내기 10초 → 18초). 시간 · 프레임 간격 · 메모리를 재는 것(`model.cjs` · `queue.cjs` · `rawq3/time.mjs` · `ENGINE_PERF` · `integrate2/interactive.cjs`)은 혼자 돌린다.
 - **전체 vitest 와 무거운 브라우저 시험.** `looks/resolve` 가 시간 초과로 떨어진 적이 있다.
 - **`vite build` 와 다른 사람의 `dist/`.** 임시 `--outDir` 를 쓴다.
 - 서버를 끌 때는 자기가 띄운 것만 PID 로 끈다. 이름으로 한꺼번에 끄면(`pkill -f …`) 다른 사람의 시험까지 꺼진다(개발 때 한 번 그랬을 수 있다).
@@ -158,4 +158,4 @@ node tests/export/licenses.cjs           # public/licenses.txt 다시 만들기
 node tests/export/licenses.cjs --check   # 그대로인지만
 ```
 
-`tests/export/licenses.test.ts` 가 설치된 버전 · 글과 어긋나면 vitest 에서 실패한다.
+`tests/export/licenses.test.ts` 가 설치된 버전 · 글과 다르면 vitest 에서 실패한다.
