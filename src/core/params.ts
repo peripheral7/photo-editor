@@ -1,6 +1,6 @@
-import { defaultParams } from './defaults'
+import { defaultMask, defaultParams, IDENTITY_CURVE } from './defaults'
 import { PERSP_MAX } from './geometry'
-import { MAX_REDACT, REDACT_COLORS, REDACT_MODES, type EditParams, type RedactItem } from './types'
+import { MAX_MASKS, MAX_REDACT, REDACT_COLORS, REDACT_MODES, type CurvePoint, type EditParams, type LocalMask, type RedactItem } from './types'
 
 export const cloneParams = (p: EditParams): EditParams => structuredClone(p)
 
@@ -63,6 +63,34 @@ export function sanitizeRedact(input: unknown): RedactItem[] {
   return out
 }
 
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** 곡선 점: 0..1 안의 두 수만, x 오름차순. 점이 둘이 안 되면 곧은 선 */
+function sanitizeCurve(input: unknown): CurvePoint[] {
+  const pts = (Array.isArray(input) ? input : [])
+    .filter((p): p is number[] => Array.isArray(p) && isNum(p[0]) && isNum(p[1]))
+    .map((p): CurvePoint => [unit(p[0], 0), unit(p[1], 0)])
+    .sort((a, b) => a[0] - b[0])
+  return pts.length >= 2 ? pts : IDENTITY_CURVE.map((p): CurvePoint => [p[0], p[1]])
+}
+
+/** 부분 보정 목록: 모양이 틀린 것은 버리고 빠진 값은 기본값으로 */
+function sanitizeMasks(input: unknown): LocalMask[] {
+  if (!Array.isArray(input)) return []
+  const out: LocalMask[] = []
+  for (const raw of input) {
+    if (raw === null || typeof raw !== 'object' || out.length >= MAX_MASKS) continue
+    const m = raw as Record<string, unknown>
+    if (typeof m.id !== 'string' || !m.id || (m.type !== 'linear' && m.type !== 'radial')) continue
+    const fill = <T extends object>(def: T, src: Record<string, unknown>): T =>
+      Object.fromEntries(Object.entries(def).map(([k, d]) => [k, typeof src[k] === typeof d && (typeof d !== 'number' || isNum(src[k])) && typeof d !== 'object' ? src[k] : d])) as T
+    const def = defaultMask(m.type, m.id)
+    const adj = m.adj !== null && typeof m.adj === 'object' ? (m.adj as Record<string, unknown>) : {}
+    out.push({ ...fill(def, m), adj: fill(def.adj, adj) })
+  }
+  return out
+}
+
 /** 저장본 · 붙여넣기 · 불러온 JSON 을 지금 모양으로 맞춘다(모르는 키는 버리고 빠진 키는 기본값) */
 export function sanitizeParams(input: unknown): EditParams {
   const base = defaultParams()
@@ -85,10 +113,13 @@ export function sanitizeParams(input: unknown): EditParams {
   }
   const out = merge(base, input) as EditParams
   out.v = 1
-  if (!Array.isArray(out.masks)) out.masks = []
+  out.masks = sanitizeMasks(out.masks)
+  for (const k of ['rgb', 'r', 'g', 'b'] as const) out.curve[k] = sanitizeCurve(out.curve[k])
   out.redact = sanitizeRedact(out.redact)
   // 원근은 한계 안으로(옛 저장본에는 없어 기본값 0 이 들어온다)
   out.geometry.vertical = Math.min(PERSP_MAX, Math.max(-PERSP_MAX, out.geometry.vertical))
   out.geometry.horizontal = Math.min(PERSP_MAX, Math.max(-PERSP_MAX, out.geometry.horizontal))
+  if (![0, 1, 2, 3].includes(out.geometry.rotate90)) out.geometry.rotate90 = 0
+  if (!(out.geometry.crop.w > 0) || !(out.geometry.crop.h > 0)) out.geometry.crop = { x: 0, y: 0, w: 1, h: 1 }
   return out
 }

@@ -81,6 +81,33 @@ export function shrinkArea<T extends Pixels>(src: T, w: number, h: number, ch: n
           acc[d + 1] += g
           acc[d + 2] += bl
         }
+      } else if (ch === 4) {
+        for (let x = 0, d = 0; x < nw; x++, d += 4) {
+          let i = base + x0[x] * 4
+          const end = base + x1[x] * 4
+          let wt = wa[x]
+          let r = src[i] * wt
+          let g = src[i + 1] * wt
+          let bl = src[i + 2] * wt
+          let al = src[i + 3] * wt
+          if (end > i) {
+            for (i += 4; i < end; i += 4) {
+              r += src[i] * invX
+              g += src[i + 1] * invX
+              bl += src[i + 2] * invX
+              al += src[i + 3] * invX
+            }
+            wt = wb[x]
+            r += src[end] * wt
+            g += src[end + 1] * wt
+            bl += src[end + 2] * wt
+            al += src[end + 3] * wt
+          }
+          acc[d] += r * wy
+          acc[d + 1] += g * wy
+          acc[d + 2] += bl * wy
+          acc[d + 3] += al * wy
+        }
       } else {
         for (let x = 0; x < nw; x++) {
           const d = x * ch

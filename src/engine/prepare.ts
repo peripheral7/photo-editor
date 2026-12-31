@@ -44,6 +44,10 @@ export function areaResample(src: AnalysisImage, w: number, h: number): Analysis
   const fy = sh / h
   // 가로 먼저
   const tmp = new Float32Array(w * sh * 3)
+  // 결과 칸마다 겹치는 원본 칸과 무게를 먼저 구해 두고 줄 단위로 훑는다
+  const cell: number[] = []
+  const from: number[] = []
+  const weight: number[] = []
   for (let x = 0; x < w; x++) {
     const a = x * fx
     const b = Math.min(sw, (x + 1) * fx)
@@ -53,13 +57,23 @@ export function areaResample(src: AnalysisImage, w: number, h: number): Analysis
     for (let i = i0; i <= i1; i++) {
       const wt = (Math.min(b, i + 1) - Math.max(a, i)) * inv
       if (wt <= 0) continue
-      for (let y = 0; y < sh; y++) {
-        const s = (y * sw + i) * 3
-        const d = (y * w + x) * 3
-        tmp[d] += src.data[s] * wt
-        tmp[d + 1] += src.data[s + 1] * wt
-        tmp[d + 2] += src.data[s + 2] * wt
-      }
+      cell.push(x * 3)
+      from.push(i * 3)
+      weight.push(wt)
+    }
+  }
+  const data = src.data
+  const taps = weight.length
+  for (let y = 0; y < sh; y++) {
+    const s = y * sw * 3
+    const d = y * w * 3
+    for (let t = 0; t < taps; t++) {
+      const si = s + from[t]
+      const di = d + cell[t]
+      const wt = weight[t]
+      tmp[di] += data[si] * wt
+      tmp[di + 1] += data[si + 1] * wt
+      tmp[di + 2] += data[si + 2] * wt
     }
   }
   const out = new Float32Array(w * h * 3)

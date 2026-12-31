@@ -290,11 +290,27 @@ export function suppressHotPixels(data: Uint16Array, width: number, height: numb
   // 고칠 자리와 뺄 이웃을 먼저 모은다(고치면서 판정이 바뀌지 않게)
   const spots: number[] = []
   const skips: number[] = []
+  // 이웃 합은 세 줄만 구해 돌려 쓴다. 밝은 이웃이 둘 넘는 화소(거의 모두)는 여기서 거른다
+  const rowSums = (y: number, into: Int32Array<ArrayBuffer>): Int32Array<ArrayBuffer> => {
+    for (let x = 0, i = y * row; x < width; x++, i += 3) into[x] = data[i] + data[i + 1] + data[i + 2]
+    return into
+  }
+  let up = rowSums(0, new Int32Array(width))
+  let mid = rowSums(1, new Int32Array(width))
+  let down = new Int32Array(width)
   for (let y = 1; y < height - 1; y++) {
+    rowSums(y + 1, down)
     let o = (y * width + 1) * 3
     for (let x = 1; x < width - 1; x++, o += 3) {
-      const s = sumAt(o)
+      const s = mid[x] - zero
       if (s <= floor) continue
+      const lim = (s - floor) / HOT_RATIO
+      let near = 0
+      if (mid[x - 1] - zero >= lim) near++
+      if (mid[x + 1] - zero >= lim) near++
+      if (near < 2 && up[x] - zero >= lim) near++
+      if (near < 2 && down[x] - zero >= lim) near++
+      if (near >= 2) continue
       // 대부분은 첫 두 이웃에서 끝난다
       const k = lone(o, s)
       if (k === -2) continue
@@ -310,6 +326,10 @@ export function suppressHotPixels(data: Uint16Array, width: number, height: numb
       spots.push(o)
       skips.push(k)
     }
+    const old = up
+    up = mid
+    mid = down
+    down = old
   }
   for (let i = 0; i < spots.length; i++) {
     const o = spots[i]

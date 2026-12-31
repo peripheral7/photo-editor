@@ -1,4 +1,4 @@
-export { useEditor, editor, bootEditor, baseParams, effectiveParams, mergeSettings, type EditorState } from './store'
+export { useEditor, editor, bootEditor, flushSaves, baseParams, effectiveParams, mergeSettings, type EditorState } from './store'
 export {
   useDoc,
   useParams,

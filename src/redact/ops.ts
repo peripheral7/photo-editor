@@ -144,17 +144,6 @@ export function seedOf(text: string): number {
   return h >>> 0
 }
 
-function boxPass(src: Float32Array, dst: Float32Array, n: number, stride: number, r: number): void {
-  // 한 줄(길이 n, 간격 stride)을 반지름 r 의 상자로 평균. 끝은 가장자리 값을 늘려 쓴다
-  const inv = 1 / (2 * r + 1)
-  let acc = src[0] * (r + 1)
-  for (let i = 1; i <= r; i++) acc += src[Math.min(n - 1, i) * stride]
-  for (let i = 0; i < n; i++) {
-    dst[i * stride] = acc * inv
-    acc += src[Math.min(n - 1, i + r + 1) * stride] - src[Math.max(0, i - r) * stride]
-  }
-}
-
 /** 가우스 흐림(상자 세 번). ch = 채널 수. 새 배열을 돌려준다 */
 export function gauss(src: Float32Array, w: number, h: number, ch: number, sigma: number): Float32Array {
   const out = src.slice()
@@ -165,22 +154,46 @@ export function gauss(src: Float32Array, w: number, h: number, ch: number, sigma
   if (lo % 2 === 0) lo--
   const m = Math.round((12 * sigma * sigma - 3 * lo * lo - 12 * lo - 9) / (-4 * lo - 4))
   const radii = [0, 1, 2].map((i) => Math.max(0, ((i < m ? lo : lo + 2) - 1) / 2))
-  const line = new Float32Array(Math.max(w, h))
-  const tmp = new Float32Array(Math.max(w, h))
+  const row = w * ch
+  // 상자 평균은 미끄러지는 합으로. 끝은 가장자리 값을 늘려 쓴다.
+  // 가로는 양 끝을 덧댄 줄 하나로, 세로는 열마다 돌지 않고 줄 단위로 훑는다(큰 조각에서 메모리를 건너뛰지 않게)
+  const from = new Float32Array(out.length)
+  const acc = new Float64Array(row)
   for (const r of radii) {
     if (r < 1) continue
-    for (let c = 0; c < ch; c++) {
-      for (let y = 0; y < h; y++) {
-        const o = y * w * ch + c
-        for (let x = 0; x < w; x++) line[x] = out[o + x * ch]
-        boxPass(line, tmp, w, 1, Math.min(r, w - 1))
-        for (let x = 0; x < w; x++) out[o + x * ch] = tmp[x]
+    const rh = Math.min(r, w - 1)
+    const pad = rh * ch
+    const line = new Float32Array(row + pad + pad + ch)
+    const span = pad + pad + ch
+    const ih = 1 / (2 * rh + 1)
+    for (let y = 0; y < h; y++) {
+      const o = y * row
+      for (let i = 0; i < row; i++) line[pad + i] = out[o + i]
+      for (let c = 0; c < ch; c++) {
+        const first = out[o + c]
+        const last = out[o + row - ch + c]
+        for (let i = c; i < pad; i += ch) line[i] = first
+        for (let i = pad + row + c; i < line.length; i += ch) line[i] = last
+        let sum = first * (rh + 1)
+        for (let i = 1; i <= rh; i++) sum += line[pad + i * ch + c]
+        for (let i = c; i < row; i += ch) {
+          out[o + i] = sum * ih
+          sum += line[i + span] - line[i]
+        }
       }
-      for (let x = 0; x < w; x++) {
-        const o = x * ch + c
-        for (let y = 0; y < h; y++) line[y] = out[o + y * w * ch]
-        boxPass(line, tmp, h, 1, Math.min(r, h - 1))
-        for (let y = 0; y < h; y++) out[o + y * w * ch] = tmp[y]
+    }
+    from.set(out)
+    const rv = Math.min(r, h - 1)
+    const iv = 1 / (2 * rv + 1)
+    for (let k = 0; k < row; k++) acc[k] = from[k] * (rv + 1)
+    for (let i = 1; i <= rv; i++) for (let k = 0, o = i * row; k < row; k++) acc[k] += from[o + k]
+    for (let y = 0; y < h; y++) {
+      const o = y * row
+      const a = Math.min(h - 1, y + rv + 1) * row
+      const b = Math.max(0, y - rv) * row
+      for (let k = 0; k < row; k++) {
+        out[o + k] = acc[k] * iv
+        acc[k] += from[a + k] - from[b + k]
       }
     }
   }
@@ -252,6 +265,10 @@ export function areaResize(src: Float32Array, sw: number, sh: number, ch: number
   const fx = sw / w
   const fy = sh / h
   const tmp = new Float32Array(w * sh * ch)
+  // 결과 칸마다 겹치는 원본 칸과 무게를 먼저 구해 두고 줄 단위로 훑는다
+  const cell: number[] = []
+  const from: number[] = []
+  const weight: number[] = []
   for (let x = 0; x < w; x++) {
     const a = x * fx
     const b = Math.min(sw, (x + 1) * fx)
@@ -261,11 +278,20 @@ export function areaResize(src: Float32Array, sw: number, sh: number, ch: number
     for (let i = i0; i <= i1; i++) {
       const wt = (Math.min(b, i + 1) - Math.max(a, i)) * inv
       if (wt <= 0) continue
-      for (let y = 0; y < sh; y++) {
-        const s = (y * sw + i) * ch
-        const d = (y * w + x) * ch
-        for (let c = 0; c < ch; c++) tmp[d + c] += src[s + c] * wt
-      }
+      cell.push(x * ch)
+      from.push(i * ch)
+      weight.push(wt)
+    }
+  }
+  const taps = weight.length
+  for (let y = 0; y < sh; y++) {
+    const s = y * sw * ch
+    const d = y * w * ch
+    for (let t = 0; t < taps; t++) {
+      const si = s + from[t]
+      const di = d + cell[t]
+      const wt = weight[t]
+      for (let c = 0; c < ch; c++) tmp[di + c] += src[si + c] * wt
     }
   }
   const out = new Float32Array(w * h * ch)
@@ -292,21 +318,30 @@ export function bilinear(src: Float32Array, sw: number, sh: number, ch: number, 
   const out = new Float32Array(w * h * ch)
   const fx = sw / w
   const fy = sh / h
+  // 가로 자리는 줄마다 같다
+  const xa = new Int32Array(w)
+  const xb = new Int32Array(w)
+  const xt = new Float64Array(w)
+  for (let x = 0; x < w; x++) {
+    const u = clamp((x + 0.5) * fx - 0.5, 0, sw - 1)
+    const x0 = Math.floor(u)
+    xa[x] = x0 * ch
+    xb[x] = Math.min(sw - 1, x0 + 1) * ch
+    xt[x] = u - x0
+  }
   for (let y = 0; y < h; y++) {
     const v = clamp((y + 0.5) * fy - 0.5, 0, sh - 1)
     const y0 = Math.floor(v)
     const y1 = Math.min(sh - 1, y0 + 1)
     const ty = v - y0
-    for (let x = 0; x < w; x++) {
-      const u = clamp((x + 0.5) * fx - 0.5, 0, sw - 1)
-      const x0 = Math.floor(u)
-      const x1 = Math.min(sw - 1, x0 + 1)
-      const tx = u - x0
-      const a = (y0 * sw + x0) * ch
-      const b = (y0 * sw + x1) * ch
-      const c = (y1 * sw + x0) * ch
-      const d = (y1 * sw + x1) * ch
-      const o = (y * w + x) * ch
+    const top = y0 * sw * ch
+    const low = y1 * sw * ch
+    for (let x = 0, o = y * w * ch; x < w; x++, o += ch) {
+      const tx = xt[x]
+      const a = top + xa[x]
+      const b = top + xb[x]
+      const c = low + xa[x]
+      const d = low + xb[x]
       for (let k = 0; k < ch; k++) out[o + k] = (src[a + k] * (1 - tx) + src[b + k] * tx) * (1 - ty) + (src[c + k] * (1 - tx) + src[d + k] * tx) * ty
     }
   }
@@ -626,20 +661,31 @@ function grainFrom(reg: Region, work: Work, target: number, sigma: number, unit:
   const bad = new Float64Array(W1 * (h + 1))
   const cnt = new Float64Array(W1 * (h + 1))
   const eng = new Float64Array(W1 * (h + 1))
-  const build = (band: number): void => {
+  const wx = new Int32Array(w)
+  for (let x = 0; x < w; x++) wx[x] = Math.min(work.w - 1, Math.floor(((x + 0.5) / w) * work.w))
+  const rowOf = (y: number): number => Math.min(work.h - 1, Math.floor(((y + 0.5) / h) * work.h)) * work.w
+  // 못 믿는 화소 · 잔결 크기는 밝기 띠와 상관없다 → 한 번만
+  const buildFixed = (): void => {
     for (let y = 0; y < h; y++) {
-      const wy = Math.min(work.h - 1, Math.floor(((y + 0.5) / h) * work.h))
+      const wy = rowOf(y)
       let rb = 0
-      let rc = 0
       let re = 0
-      for (let x = 0; x < w; x++) {
-        const wi = wy * work.w + Math.min(work.w - 1, Math.floor(((x + 0.5) / w) * work.w))
-        if (work.hole[wi]) rb++
-        else if (Math.abs(work.lum[wi] - target) < band) rc++
-        re += Math.abs(reg.data[(y * w + x) * 3 + 1] - low[(y * w + x) * 3 + 1])
-        bad[(y + 1) * W1 + x + 1] = bad[y * W1 + x + 1] + rb
-        cnt[(y + 1) * W1 + x + 1] = cnt[y * W1 + x + 1] + rc
-        eng[(y + 1) * W1 + x + 1] = eng[y * W1 + x + 1] + re
+      for (let x = 0, i = y * w * 3 + 1, o = (y + 1) * W1 + 1; x < w; x++, i += 3, o++) {
+        if (work.hole[wy + wx[x]]) rb++
+        re += Math.abs(reg.data[i] - low[i])
+        bad[o] = bad[o - W1] + rb
+        eng[o] = eng[o - W1] + re
+      }
+    }
+  }
+  const buildBand = (band: number): void => {
+    for (let y = 0; y < h; y++) {
+      const wy = rowOf(y)
+      let rc = 0
+      for (let x = 0, o = (y + 1) * W1 + 1; x < w; x++, o++) {
+        const wi = wy + wx[x]
+        if (!work.hole[wi] && Math.abs(work.lum[wi] - target) < band) rc++
+        cnt[o] = cnt[o - W1] + rc
       }
     }
   }
@@ -649,8 +695,9 @@ function grainFrom(reg: Region, work: Work, target: number, sigma: number, unit:
   // 가져올 자리 후보: 못 믿는 화소가 없고 밝기가 비슷한 조각들. 모자라면 밝기 띠를 넓혀 간다
   let pool: { x: number; y: number; e: number }[] = []
   const step = Math.max(2, B >> 2)
+  buildFixed()
   for (const wide of GRAIN_BANDS) {
-    build(tol * wide)
+    buildBand(tol * wide)
     pool = []
     for (let y = 0; y + B <= h; y += step) for (let x = 0; x + B <= w; x += step) if (sum(bad, x, y) === 0 && sum(cnt, x, y) >= GRAIN_VALID * B * B) pool.push({ x, y, e: sum(eng, x, y) })
     if (pool.length >= GRAIN_POOL_MIN) break

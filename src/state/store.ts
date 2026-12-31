@@ -38,6 +38,7 @@ import { flipRedact, turnRedact } from '../redact/turn'
 import { t } from '../ui/i18n'
 import { CubeError, analyze, applyPatch, autoAdjust, decoder, parseCube, rawDetail, resolveParams } from './modules'
 import { idbAll, idbDelete, idbGet, idbPut, loadPrefs, savePrefs } from './persist'
+import { putEdit, putEditNow, recoverEdits } from './pending'
 import { abortLoading, forgetDecoded, recallDecoded, rememberDecoded, runtime } from './runtime'
 import type {
   AutoState,
@@ -349,6 +350,8 @@ export interface EditorState {
 const prefs = loadPrefs()
 let toastSeq = 0
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
+/** 미뤄 둔 저장을 지금 한다(스토어를 만들 때 채운다). leaving = 화면이 사라지는 중 */
+let saveNow: (id: string, leaving?: boolean) => void = () => undefined
 let thumbTimer: ReturnType<typeof setTimeout> | null = null
 let lastPlainTab: PanelTab = 'auto'
 
@@ -370,15 +373,24 @@ export const useEditor = create<EditorState>()(
       if (old) clearTimeout(old)
       saveTimers.set(
         id,
-        setTimeout(() => {
-          saveTimers.delete(id)
-          const d = findDoc(id)
-          if (!d) return
-          const head = d.history[d.historyIndex]
-          if (paramsEqual(head.params, baseParams(d)) && head.disabled.length === 0) void idbDelete('edits', d.key)
-          else void idbPut('edits', d.key, { params: head.params, auto: head.auto, disabled: head.disabled, savedAt: Date.now() } satisfies SavedEdit)
-        }, SAVE_DELAY),
+        setTimeout(() => saveNow(id), SAVE_DELAY),
       )
+    }
+
+    // 미뤄 둔 저장이 있을 때만 쓴다
+    saveNow = (id, leaving = false) => {
+      const timer = saveTimers.get(id)
+      if (timer === undefined) return
+      clearTimeout(timer)
+      saveTimers.delete(id)
+      const d = findDoc(id)
+      if (!d) return
+      const head = d.history[d.historyIndex]
+      const savedAt = Date.now()
+      const untouched = paramsEqual(head.params, baseParams(d)) && head.disabled.length === 0
+      const value = untouched ? null : ({ params: head.params, auto: head.auto, disabled: head.disabled, savedAt } satisfies SavedEdit)
+      if (leaving) putEditNow(d.key, value, savedAt)
+      else void putEdit(d.key, value)
     }
 
     // 편집한 모습으로 필름스트립 그림을 다시 그린다(화면에 떠 있는 문서만)
@@ -631,6 +643,7 @@ export const useEditor = create<EditorState>()(
           firstId ??= d.id
         }
         // 저장본 잇기
+        await recoverEdits()
         await Promise.all(
           fresh.map(async (d) => {
             const saved = await idbGet<SavedEdit>('edits', d.key)
@@ -644,10 +657,15 @@ export const useEditor = create<EditorState>()(
             d.historyIndex = 1
           }),
         )
+        // 저장본을 읽는 사이 같은 파일이 또 열렸으면 먼저 열린 문서로
+        const opened = new Map(get().docs.map((d) => [d.key, d.id]))
+        const added = fresh.filter((d) => !opened.has(d.key))
+        const twin = fresh.find((d) => d.id === firstId && opened.has(d.key))
+        if (twin) firstId = opened.get(twin.key) ?? firstId
         const wasEmpty = get().docs.length === 0
-        set((s) => ({ docs: [...s.docs, ...fresh], ...(wasEmpty ? { tab: 'auto' as PanelTab, tool: 'none' as Tool } : {}) }))
+        set((s) => ({ docs: [...s.docs, ...added], ...(wasEmpty ? { tab: 'auto' as PanelTab, tool: 'none' as Tool } : {}) }))
         if (firstId) get().selectDoc(firstId)
-        void makeThumbs(fresh)
+        void makeThumbs(added)
       },
 
       selectDoc: (id) => {
@@ -681,6 +699,8 @@ export const useEditor = create<EditorState>()(
         if (i < 0) return
         const d = s.docs[i]
         if (d.dirty) get().commit(undefined, id)
+        // 문서가 사라지면 미뤄 둔 저장도 못 한다 → 닫기 전에
+        saveNow(id)
         if (runtime.loading?.id === id) abortLoading()
         forgetDecoded(id)
         if (d.thumb) URL.revokeObjectURL(d.thumb)
@@ -1217,6 +1237,12 @@ export async function bootEditor(): Promise<void> {
     luts: [...luts.filter((l) => l && l.data instanceof Float32Array && !s.luts.some((x) => x.id === l.id)), ...s.luts],
     presets: [...presets.filter((p) => p && typeof p.id === 'string' && !s.presets.some((x) => x.id === p.id)).sort((a, b) => a.createdAt - b.createdAt), ...s.presets],
   }))
+}
+
+/** 끄는 중이던 값까지 기록하고 미뤄 둔 저장을 모두 지금 한다 — 화면이 사라질 때(탭 닫기 · 앱 내리기) */
+export function flushSaves(): void {
+  for (const d of useEditor.getState().docs) if (d.dirty) useEditor.getState().commit(undefined, d.id)
+  for (const id of [...saveTimers.keys()]) saveNow(id, true)
 }
 
 /** 훅 밖에서 스토어 쓰기: editor().setValue(…) */

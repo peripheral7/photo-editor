@@ -34,6 +34,7 @@ npx vite build          # tsc 를 포함한 npm run build 도 같다
 | 폴더 | 무엇을 보나 | 조건 |
 |---|---|---|
 | `tests/core.test.ts` · `tests/core/` | 색 수학, 사영 행렬 · 부호 · 왕복, 원근에서의 자르기 틀(던지지 않고 그림 안) | — |
+| `tests/props/` | 속성 시험(fast-check): 기록 모델, 닫기 · 새로고침 때 저장, 깨진 설정 파일, 기하 왕복, 파일 크기 · 이름, 빠른 계산 = 고치기 전 식. **`fc.assert` 는 Promise 를 돌려준다 — `await` 하거나 `return` 하지 않으면 실패해도 통과로 센다** | — |
 | `tests/engine/unit.test.ts` | uniform 계산, 길잡이, half 변환 | — |
 | `tests/engine/browser.test.ts` | 헤드리스 Chromium 에서 ① 항등 ③ 타일 = 한 장 ④ 기하 · 원근 ⑤ 선형 16비트 ⑨ 음수 원본 등 | Playwright 가 있어야 돈다. 스스로 vite(포트 5192, 캐시 `node_modules/.vite-engine`)를 띄운다. `ENGINE_PERF=1` 이면 속도(⑥), `ENGINE_SHOTS=1` 이면 그림 모음 |
 | `tests/decode/*.test.ts` | develop(하이라이트 · 받침 · 음수 · 뜨거운 화소), 기본 밝기, 그릇 읽기, 화소 | — |
